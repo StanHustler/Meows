@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'dart:math' as math;
+
+import 'package:shadcn_flutter/shadcn_flutter.dart';
 
 import '../data/local_store.dart';
 import '../models/note.dart';
-import '../models/note_tag.dart';
 import '../state/notes_controller.dart';
 import '../theme/app_theme.dart';
 import '../ui/composer/note_composer.dart';
@@ -11,6 +12,7 @@ import '../ui/dialogs/edit_note_dialog.dart';
 import '../ui/sidebar.dart';
 import '../ui/timeline/note_timeline.dart';
 import '../ui/widgets/app_feedback.dart';
+import 'widgets/chrome_icon_button.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.controller});
@@ -23,38 +25,33 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   static const double _sidebarBreakpoint = 980;
-  static const double _sidebarWidth = 268;
+  static const double _sidebarWidth = 244;
+  static const double _contentMaxWidth = 860;
+  static const double _topBarHeight = 56;
 
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final ScrollController _timelineScroll = ScrollController();
 
   bool _sidebarCollapsed = false;
-  bool? _wasCompact;
+  bool _mobileNavOpen = false;
   bool _warningShown = false;
 
   NotesController get controller => widget.controller;
 
+  bool get _isCompact => MediaQuery.sizeOf(context).width < _sidebarBreakpoint;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final compact = MediaQuery.sizeOf(context).width < _sidebarBreakpoint;
-    if (_wasCompact == true && !compact) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) {
-          return;
-        }
-        _closeDrawerIfOpen();
-      });
+    if (!_isCompact && _mobileNavOpen) {
+      _mobileNavOpen = false;
     }
-    _wasCompact = compact;
-
     if (!_warningShown) {
       _warningShown = true;
       final warning = controller.loadWarning;
       if (warning != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
-            showAppSnackBar(context, warning);
+            showAppSnackBar(context, warning, error: true);
           }
         });
       }
@@ -67,22 +64,30 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
-  bool get _isCompact => MediaQuery.sizeOf(context).width < _sidebarBreakpoint;
+  void _scrollTimelineToTop() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _timelineScroll.hasClients) {
+        _timelineScroll.jumpTo(0);
+      }
+    });
+  }
 
-  void _closeDrawerIfOpen() {
-    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
-      Navigator.of(context).pop();
+  void _closeMobileNavigation() {
+    if (_mobileNavOpen) {
+      setState(() => _mobileNavOpen = false);
     }
   }
 
   void _selectAllNotes() {
     controller.selectAllNotes();
-    _afterFilterSelection();
+    _closeMobileNavigation();
+    _scrollTimelineToTop();
   }
 
   void _selectTag(String tagId) {
     controller.selectTag(tagId);
-    _afterFilterSelection();
+    _closeMobileNavigation();
+    _scrollTimelineToTop();
   }
 
   void _selectTagByName(String name) {
@@ -93,21 +98,12 @@ class _HomeShellState extends State<HomeShell> {
         return;
       }
     }
-    showAppSnackBar(context, '没有找到这个标签。');
-  }
-
-  void _afterFilterSelection() {
-    _closeDrawerIfOpen();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _timelineScroll.hasClients) {
-        _timelineScroll.jumpTo(0);
-      }
-    });
+    showAppSnackBar(context, '没有找到这个标签。', error: true);
   }
 
   void _openNavigation() {
     if (_isCompact) {
-      _scaffoldKey.currentState?.openDrawer();
+      setState(() => _mobileNavOpen = true);
     } else if (_sidebarCollapsed) {
       setState(() => _sidebarCollapsed = false);
     }
@@ -155,11 +151,11 @@ class _HomeShellState extends State<HomeShell> {
       }
     } on StoreException catch (error) {
       if (mounted) {
-        showAppSnackBar(context, error.message);
+        showAppSnackBar(context, error.message, error: true);
       }
     } catch (_) {
       if (mounted) {
-        showAppSnackBar(context, '删除失败，请重试。');
+        showAppSnackBar(context, '删除失败，请重试。', error: true);
       }
     }
   }
@@ -170,315 +166,225 @@ class _HomeShellState extends State<HomeShell> {
     final showInlineSidebar = !compact && !_sidebarCollapsed;
     final selectedTag = controller.selectedTag;
 
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: AppColors.canvas,
-      drawerScrimColor: AppColors.ink.withValues(alpha: 0.22),
-      drawerEnableOpenDragGesture: false,
-      drawer: compact
-          ? Drawer(
-              width: _sidebarWidth,
-              backgroundColor: AppColors.sidebar,
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.horizontal(
-                  right: Radius.circular(18),
+    return ColoredBox(
+      color: context.colors.background,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!compact)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  width: _sidebarCollapsed ? 0 : _sidebarWidth,
+                  child: _sidebarCollapsed
+                      ? const SizedBox.shrink()
+                      : ClipRect(
+                          child: OverflowBox(
+                            alignment: Alignment.topLeft,
+                            minWidth: _sidebarWidth,
+                            maxWidth: _sidebarWidth,
+                            child: SizedBox(
+                              width: _sidebarWidth,
+                              height: double.infinity,
+                              child: Sidebar(
+                                controller: controller,
+                                onCollapse: () =>
+                                    setState(() => _sidebarCollapsed = true),
+                                onSelectAll: _selectAllNotes,
+                                onSelectTag: _selectTag,
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final inset = _contentInsetForWidth(constraints.maxWidth);
+                    final topBarPadding = showInlineSidebar
+                        ? EdgeInsets.symmetric(horizontal: inset)
+                        : EdgeInsets.only(
+                            left: math.max(
+                              0.0,
+                              inset - ChromeIconButton.iconInset,
+                            ),
+                            right: inset,
+                          );
+                    return Scaffold(
+                      headers: [
+                        AppBar(
+                          key: const ValueKey('main-topbar'),
+                          height: _topBarHeight,
+                          padding: topBarPadding,
+                          useSafeArea: false,
+                          alignment: Alignment.centerLeft,
+                          title: Row(
+                            mainAxisSize: MainAxisSize.max,
+                            children: [
+                              if (!showInlineSidebar) ...[
+                                ChromeIconButton(
+                                  key: const ValueKey(
+                                    'appbar-navigation-toggle',
+                                  ),
+                                  icon: LucideIcons.panelLeftOpen,
+                                  tooltip: '打开导航栏',
+                                  onPressed: _openNavigation,
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              Flexible(
+                                child: Text(
+                                  selectedTag == null
+                                      ? '全部笔记'
+                                      : '# ${selectedTag.name}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ).base().semiBold(),
+                              ),
+                              const SizedBox(width: 8),
+                              SecondaryBadge(
+                                child: Text(
+                                  '${controller.visibleNotes.length}',
+                                ),
+                              ),
+                            ],
+                          ),
+                          trailing: [
+                            if (controller.selectedTagId != null)
+                              compact
+                                  ? Tooltip(
+                                      tooltip: (context) =>
+                                          const TooltipContainer(
+                                            child: Text('清除筛选'),
+                                          ),
+                                      child: IconButton.ghost(
+                                        icon: const Icon(LucideIcons.x),
+                                        onPressed: _selectAllNotes,
+                                        size: ButtonSize.small,
+                                      ),
+                                    )
+                                  : OutlineButton(
+                                      size: ButtonSize.small,
+                                      onPressed: _selectAllNotes,
+                                      child: const Text('清除筛选'),
+                                    ),
+                            _SaveStatus(storageError: controller.storageError),
+                          ],
+                        ),
+                        const Divider(height: 1),
+                      ],
+                      child: _buildContent(context, constraints.maxWidth),
+                    );
+                  },
                 ),
               ),
-              child: SafeArea(
+            ],
+          ),
+          if (compact && _mobileNavOpen) ...[
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _closeMobileNavigation,
+                child: ColoredBox(color: Colors.black.withValues(alpha: 0.4)),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              bottom: 0,
+              left: 0,
+              width: _sidebarWidth,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.14),
+                      blurRadius: 24,
+                      offset: const Offset(4, 0),
+                    ),
+                  ],
+                ),
                 child: Sidebar(
                   controller: controller,
                   drawerMode: true,
-                  onCollapse: _closeDrawerIfOpen,
+                  onCollapse: _closeMobileNavigation,
                   onSelectAll: _selectAllNotes,
                   onSelectTag: _selectTag,
                 ),
               ),
-            )
-          : null,
-      body: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!compact)
-            ClipRect(
-              child: TweenAnimationBuilder<double>(
-                tween: Tween<double>(end: _sidebarCollapsed ? 0.0 : 1.0),
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                builder: (context, widthFactor, child) {
-                  return Align(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: widthFactor,
-                    child: child,
-                  );
-                },
-                child: SizedBox(
-                  width: _sidebarWidth,
-                  height: double.infinity,
-                  child: Sidebar(
-                    controller: controller,
-                    onCollapse: () => setState(() => _sidebarCollapsed = true),
-                    onSelectAll: _selectAllNotes,
-                    onSelectTag: _selectTag,
-                  ),
-                ),
-              ),
             ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _TopBar(
-                  showMenuButton: !showInlineSidebar,
-                  selectedTag: selectedTag,
-                  noteCount: controller.visibleNotes.length,
-                  storageError: controller.storageError,
-                  onMenu: _openNavigation,
-                  onClearFilter: controller.selectedTagId == null
-                      ? null
-                      : _selectAllNotes,
-                ),
-                Expanded(child: _buildContent(context, compact: compact)),
-              ],
-            ),
-          ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildContent(BuildContext context, {required bool compact}) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final horizontalPadding = constraints.maxWidth < 560
-            ? 14.0
-            : constraints.maxWidth < 900
-            ? 22.0
-            : 32.0;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            horizontalPadding,
-            2,
-            horizontalPadding,
-            0,
-          ),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 800),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: NoteComposer(
-                      controller: controller,
-                      autoFocus: true,
-                      onSubmit: _createNote,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Expanded(
-                    child: NoteTimeline(
-                      controller: controller,
-                      scrollController: _timelineScroll,
-                      onEdit: _editNote,
-                      onDelete: _deleteNote,
-                      onClearFilter: _selectAllNotes,
-                      onTagNameTap: _selectTagByName,
-                      onTagTap: _selectTag,
-                    ),
-                  ),
-                ],
+  double _responsivePaddingForWidth(double width) => width < 560
+      ? 14.0
+      : width < 900
+      ? 22.0
+      : 28.0;
+
+  /// Horizontal inset of the content column, including the blank space added
+  /// by centering content narrower than the page.
+  double _contentInsetForWidth(double width) => math.max(
+    _responsivePaddingForWidth(width),
+    (width - _contentMaxWidth) / 2,
+  );
+
+  Widget _buildContent(BuildContext context, double paneWidth) {
+    final horizontalPadding = _responsivePaddingForWidth(paneWidth);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(horizontalPadding, 18, horizontalPadding, 0),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              NoteComposer(
+                controller: controller,
+                autoFocus: true,
+                onSubmit: _createNote,
               ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _TopBar extends StatelessWidget {
-  const _TopBar({
-    required this.showMenuButton,
-    required this.selectedTag,
-    required this.noteCount,
-    required this.storageError,
-    required this.onMenu,
-    required this.onClearFilter,
-  });
-
-  final bool showMenuButton;
-  final NoteTag? selectedTag;
-  final int noteCount;
-  final String? storageError;
-  final VoidCallback onMenu;
-  final VoidCallback? onClearFilter;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 60,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 620;
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 800),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  showMenuButton ? 14 : 24,
-                  0,
-                  20,
-                  0,
-                ),
-                child: Row(
-                  children: [
-                    if (showMenuButton) ...[
-                      Tooltip(
-                        message: '打开导航栏',
-                        child: IconButton(
-                          onPressed: onMenu,
-                          icon: const Icon(Icons.menu_rounded, size: 20),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Flexible(
-                            child: Semantics(
-                              header: true,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (selectedTag != null) ...[
-                                    const Text(
-                                      '#',
-                                      style: TextStyle(
-                                        fontSize: 17,
-                                        height: 1.2,
-                                        fontWeight: FontWeight.w500,
-                                        color: AppColors.accent,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 2),
-                                  ],
-                                  Flexible(
-                                    child: Text(
-                                      selectedTag?.name ?? '全部笔记',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 17,
-                                        height: 1.3,
-                                        fontWeight: FontWeight.w600,
-                                        letterSpacing: -0.2,
-                                        color: AppColors.ink,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (!compact) ...[
-                            const SizedBox(width: 9),
-                            Text(
-                              '$noteCount 条',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                height: 1.3,
-                                color: AppColors.inkFaint,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (onClearFilter != null)
-                      compact
-                          ? Tooltip(
-                              message: '查看全部笔记',
-                              child: IconButton(
-                                onPressed: onClearFilter,
-                                icon: const Icon(
-                                  Icons.filter_alt_off_outlined,
-                                  size: 18,
-                                ),
-                              ),
-                            )
-                          : TextButton(
-                              onPressed: onClearFilter,
-                              child: const Text('查看全部'),
-                            ),
-                    const SizedBox(width: 4),
-                    _SaveBadge(
-                      storageError: storageError,
-                      showLabel: constraints.maxWidth >= 540,
-                    ),
-                  ],
+              const SizedBox(height: 14),
+              Expanded(
+                child: NoteTimeline(
+                  controller: controller,
+                  scrollController: _timelineScroll,
+                  onEdit: _editNote,
+                  onDelete: _deleteNote,
+                  onClearFilter: _selectAllNotes,
+                  onTagNameTap: _selectTagByName,
+                  onTagTap: _selectTag,
                 ),
               ),
-            ),
-          );
-        },
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-class _SaveBadge extends StatelessWidget {
-  const _SaveBadge({required this.storageError, required this.showLabel});
+class _SaveStatus extends StatelessWidget {
+  const _SaveStatus({required this.storageError});
 
   final String? storageError;
-  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
     final failed = storageError != null;
-    final color = failed ? AppColors.danger : AppColors.success;
+    final badge = failed
+        ? DestructiveBadge(child: const Text('保存异常'))
+        : const OutlineBadge(child: Text('已保存'));
     return Tooltip(
-      message: failed ? storageError! : '所有更改都会即时保存到这台设备',
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: showLabel ? 9 : 8,
-          vertical: 6,
-        ),
-        decoration: BoxDecoration(
-          color: failed ? AppColors.dangerSoft : AppColors.surface,
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(
-            color: failed
-                ? AppColors.danger.withValues(alpha: 0.18)
-                : AppColors.border,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-            if (showLabel) ...[
-              const SizedBox(width: 6),
-              Text(
-                failed ? '保存异常' : '已保存',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  height: 1.2,
-                  fontWeight: FontWeight.w500,
-                  color: failed ? AppColors.danger : AppColors.inkFaint,
-                ),
-              ),
-            ],
-          ],
-        ),
+      tooltip: (context) => TooltipContainer(
+        child: Text(failed ? storageError! : '所有更改都会即时保存到这台设备'),
       ),
+      child: badge,
     );
   }
 }

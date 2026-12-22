@@ -1,8 +1,7 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart';
 
-import '../../theme/app_theme.dart';
-import '../markdown/inline_markdown.dart';
+import 'inline_markdown.dart';
 
 /// Read-only lightweight Markdown renderer.
 ///
@@ -48,10 +47,19 @@ class _MarkdownViewState extends State<MarkdownView> {
       return const SizedBox.shrink();
     }
     _disposeRecognizers();
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final baseStyle =
         widget.textStyle ??
-        Theme.of(context).textTheme.bodyLarge!
-            .copyWith(fontSize: 15, height: 1.68, color: AppColors.ink);
+        theme.typography.p.copyWith(color: colors.foreground, height: 1.65);
+    final codeStyle = theme.typography.inlineCode.copyWith(
+      backgroundColor: colors.muted,
+      color: colors.foreground,
+      fontSize: (baseStyle.fontSize ?? 16) - 1,
+      height: 1.45,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
     final blocks = _parseBlocks(widget.text);
     final widgets = <Widget>[];
     for (var index = 0; index < blocks.length; index++) {
@@ -60,7 +68,7 @@ class _MarkdownViewState extends State<MarkdownView> {
       widgets.add(
         Padding(
           padding: EdgeInsets.only(bottom: isLast ? 0 : block.bottomSpacing),
-          child: _buildBlock(block, baseStyle),
+          child: _buildBlock(block, baseStyle, colors, codeStyle),
         ),
       );
     }
@@ -72,28 +80,35 @@ class _MarkdownViewState extends State<MarkdownView> {
     );
   }
 
-  Widget _buildBlock(_MarkdownBlock block, TextStyle baseStyle) {
+  Widget _buildBlock(
+    _MarkdownBlock block,
+    TextStyle baseStyle,
+    ColorScheme colors,
+    TextStyle codeStyle,
+  ) {
     switch (block.type) {
       case _BlockType.paragraph:
         return Text.rich(
-          TextSpan(children: _spansForLines(block.lines, baseStyle)),
+          TextSpan(
+            children: _spansForLines(block.lines, baseStyle, colors, codeStyle),
+          ),
         );
       case _BlockType.quote:
         return Container(
-          padding: const EdgeInsets.fromLTRB(14, 2, 2, 2),
-          decoration: const BoxDecoration(
-            border: Border(
-              left: BorderSide(color: AppColors.borderStrong, width: 2),
-            ),
+          padding: const EdgeInsets.fromLTRB(12, 2, 2, 2),
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: colors.border, width: 2)),
           ),
           child: Text.rich(
             TextSpan(
               children: _spansForLines(
                 block.lines,
                 baseStyle.copyWith(
-                  color: AppColors.inkSoft,
+                  color: colors.mutedForeground,
                   fontStyle: FontStyle.italic,
                 ),
+                colors,
+                codeStyle,
               ),
             ),
           ),
@@ -118,7 +133,7 @@ class _MarkdownViewState extends State<MarkdownView> {
                         child: Text(
                           '•',
                           style: baseStyle.copyWith(
-                            color: AppColors.inkFaint,
+                            color: colors.mutedForeground,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -127,7 +142,12 @@ class _MarkdownViewState extends State<MarkdownView> {
                     Expanded(
                       child: Text.rich(
                         TextSpan(
-                          children: _inline(block.lines[index], baseStyle),
+                          children: _inline(
+                            block.lines[index],
+                            baseStyle,
+                            colors,
+                            codeStyle,
+                          ),
                         ),
                       ),
                     ),
@@ -156,8 +176,8 @@ class _MarkdownViewState extends State<MarkdownView> {
                         child: Text(
                           '${index + 1}.',
                           style: baseStyle.copyWith(
-                            color: AppColors.inkFaint,
-                            fontSize: 13,
+                            color: colors.mutedForeground,
+                            fontSize: (baseStyle.fontSize ?? 16) - 2,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -166,7 +186,12 @@ class _MarkdownViewState extends State<MarkdownView> {
                     Expanded(
                       child: Text.rich(
                         TextSpan(
-                          children: _inline(block.lines[index], baseStyle),
+                          children: _inline(
+                            block.lines[index],
+                            baseStyle,
+                            colors,
+                            codeStyle,
+                          ),
                         ),
                       ),
                     ),
@@ -178,21 +203,33 @@ class _MarkdownViewState extends State<MarkdownView> {
     }
   }
 
-  List<InlineSpan> _spansForLines(List<String> lines, TextStyle baseStyle) {
+  List<InlineSpan> _spansForLines(
+    List<String> lines,
+    TextStyle baseStyle,
+    ColorScheme colors,
+    TextStyle codeStyle,
+  ) {
     final spans = <InlineSpan>[];
     for (var index = 0; index < lines.length; index++) {
       if (index > 0) {
         spans.add(TextSpan(text: '\n', style: baseStyle));
       }
-      spans.addAll(_inline(lines[index], baseStyle));
+      spans.addAll(_inline(lines[index], baseStyle, colors, codeStyle));
     }
     return spans;
   }
 
-  List<InlineSpan> _inline(String line, TextStyle baseStyle) {
+  List<InlineSpan> _inline(
+    String line,
+    TextStyle baseStyle,
+    ColorScheme colors,
+    TextStyle codeStyle,
+  ) {
     return buildInlineSpans(
       line,
       baseStyle: baseStyle,
+      colorScheme: colors,
+      inlineCodeStyle: codeStyle,
       onLinkTap: widget.onLinkTap,
       onTagTap: widget.onTagTap,
       recognizers: _recognizers,

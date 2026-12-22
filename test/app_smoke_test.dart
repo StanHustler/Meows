@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meows/app.dart';
@@ -9,6 +8,7 @@ import 'package:meows/models/note.dart';
 import 'package:meows/models/note_tag.dart';
 import 'package:meows/state/notes_controller.dart';
 import 'package:meows/ui/editor/tag_autocomplete_menu.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart';
 
 void main() {
   late Directory tempDir;
@@ -59,16 +59,23 @@ void main() {
     await tester.pumpWidget(MeowsApp(controller: controller));
     await pumpUi(tester);
 
+    expect(
+      Theme.of(tester.element(find.byType(TextArea)))
+          .typography
+          .sans
+          .fontFamily,
+      'MiSans',
+    );
     expect(find.text('全部笔记'), findsWidgets);
     expect(find.text('还没有笔记'), findsOneWidget);
 
-    final sendButton = find.widgetWithText(FilledButton, '发送');
+    final sendButton = find.widgetWithText(PrimaryButton, '发送');
     expect(sendButton, findsOneWidget);
-    expect(tester.widget<FilledButton>(sendButton).onPressed, isNull);
+    expect(tester.widget<PrimaryButton>(sendButton).onPressed, isNull);
 
-    await tester.enterText(find.byType(TextField), '第一条想法');
+    await tester.enterText(find.byType(TextArea), '第一条想法');
     await tester.pump();
-    expect(tester.widget<FilledButton>(sendButton).onPressed, isNotNull);
+    expect(tester.widget<PrimaryButton>(sendButton).onPressed, isNotNull);
 
     await tester.tap(sendButton);
     await tester.pump();
@@ -77,10 +84,7 @@ void main() {
     expect(controller.notes, hasLength(1));
     expect(controller.notes.single.content, '第一条想法');
     expect(find.text('还没有笔记'), findsNothing);
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '',
-    );
+    expect(tester.widget<TextArea>(find.byType(TextArea)).controller!.text, '');
   });
 
   group('tag autocomplete', () {
@@ -95,7 +99,7 @@ void main() {
       await tester.pumpWidget(MeowsApp(controller: controller));
       await pumpUi(tester);
 
-      await tester.enterText(find.byType(TextField), '新想法 #灵');
+      await tester.enterText(find.byType(TextArea), '新想法 #灵');
       await tester.pump();
       await tester.pump();
 
@@ -105,11 +109,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
 
-      final field = tester.widget<TextField>(find.byType(TextField));
+      final field = tester.widget<TextArea>(find.byType(TextArea));
       expect(field.controller!.text, contains('#灵感'));
       expect(find.byType(TagAutocompleteMenu), findsNothing);
 
-      await tester.tap(find.widgetWithText(FilledButton, '发送'));
+      await tester.tap(find.widgetWithText(PrimaryButton, '发送'));
       await tester.pump();
       await waitForNotes(tester, count: 2);
 

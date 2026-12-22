@@ -4,10 +4,10 @@ import 'dart:math' as math;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:shadcn_flutter/shadcn_flutter.dart';
 
 import '../../data/local_store.dart';
 import '../../models/note.dart';
@@ -20,6 +20,7 @@ import '../editor/formatting_toolbar.dart';
 import '../editor/markdown_editing_controller.dart';
 import '../editor/markdown_formatting.dart';
 import '../editor/tag_autocomplete_menu.dart';
+import '../widgets/app_feedback.dart';
 
 const Set<String> _supportedImageExtensions = {
   'png',
@@ -88,7 +89,6 @@ class _NoteComposerState extends State<NoteComposer> {
   bool _suppressTagMenu = false;
   bool _dragActive = false;
   bool _submitting = false;
-  bool _focused = false;
   late String _lastText;
   int _selectedSuggestion = 0;
   double _editorWidth = 0;
@@ -143,9 +143,6 @@ class _NoteComposerState extends State<NoteComposer> {
     if (!mounted) {
       return;
     }
-    if (_focused != _focusNode.hasFocus) {
-      setState(() => _focused = _focusNode.hasFocus);
-    }
     if (!_focusNode.hasFocus && _tagMenuOpen) {
       _closeTagMenu(keepFocus: false);
     }
@@ -163,8 +160,6 @@ class _NoteComposerState extends State<NoteComposer> {
       return;
     }
     if (!textChanged) {
-      // Merely moving the caret (including autofocus) should not pop open the
-      // tag menu. If it was already open, dismiss it so it cannot go stale.
       if (_tagMenuOpen) {
         _closeTagMenu();
       }
@@ -315,44 +310,24 @@ class _NoteComposerState extends State<NoteComposer> {
   }
 
   void _updatePopupGeometry() {
-    if (!mounted || !_tagMenuOpen || _editorWidth <= 0) {
+    if (!mounted || !_tagMenuOpen) {
       return;
     }
     final box = _editorKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.attached) {
       return;
     }
-    final painter = TextPainter(
-      text: _textController.buildTextSpan(
-        context: context,
-        withComposing: false,
-      ),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    );
-    painter.layout(maxWidth: _editorWidth);
-    final selection = _textController.selection;
-    final caretOffset = selection.isValid
-        ? selection.extentOffset
-        : _textController.text.length;
-    final caret = painter.getOffsetForCaret(
-      TextPosition(offset: caretOffset),
-      Rect.zero,
-    );
-    final lineHeight = painter.preferredLineHeight;
-    painter.dispose();
-
     final menuWidth = _menuWidth;
     final menuHeight = _menuHeight;
     final screen = MediaQuery.sizeOf(context);
     final targetOrigin = box.localToGlobal(Offset.zero);
-    final scrollOffset = _editorScroll.hasClients ? _editorScroll.offset : 0.0;
+    final boxSize = box.size;
 
-    var left = targetOrigin.dx + caret.dx;
+    var left = targetOrigin.dx + 2;
     left = left.clamp(8.0, math.max(8.0, screen.width - menuWidth - 8.0));
-    var top = targetOrigin.dy + caret.dy - scrollOffset + lineHeight + 7;
+    var top = targetOrigin.dy + boxSize.height + 6;
     if (top + menuHeight > screen.height - 8) {
-      final above = targetOrigin.dy + caret.dy - scrollOffset - menuHeight - 7;
+      final above = targetOrigin.dy - menuHeight - 6;
       top = above.clamp(8.0, math.max(8.0, screen.height - menuHeight - 8.0));
     }
     _popupLeft = left;
@@ -489,7 +464,7 @@ class _NoteComposerState extends State<NoteComposer> {
         files.map((file) => (path: file.path, name: file.name)).toList(),
       );
     } catch (_) {
-      _showMessage('无法打开图片选择器，请重试。');
+      _showMessage('无法打开图片选择器，请重试。', error: true);
     }
   }
 
@@ -529,7 +504,7 @@ class _NoteComposerState extends State<NoteComposer> {
     }
     if (accepted.isEmpty) {
       if (rejected > 0) {
-        _showMessage('只支持 PNG、JPG、GIF、WebP 和 BMP 图片。');
+        _showMessage('只支持 PNG、JPG、GIF、WebP 和 BMP 图片。', error: true);
       }
       return;
     }
@@ -582,7 +557,10 @@ class _NoteComposerState extends State<NoteComposer> {
       }
     } catch (error) {
       if (mounted) {
-        _showMessage(error is StoreException ? error.message : '保存失败，请重试。');
+        _showMessage(
+          error is StoreException ? error.message : '保存失败，请重试。',
+          error: true,
+        );
         _focusNode.requestFocus();
       }
     } finally {
@@ -592,16 +570,8 @@ class _NoteComposerState extends State<NoteComposer> {
     }
   }
 
-  void _showMessage(String message) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) {
-      return;
-    }
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
-      );
+  void _showMessage(String message, {bool error = false}) {
+    showAppSnackBar(context, message, error: error);
   }
 
   String _previewPath(_ComposerImage image) {
@@ -615,7 +585,6 @@ class _NoteComposerState extends State<NoteComposer> {
   Widget build(BuildContext context) {
     final route = ModalRoute.of(context);
     final dropEnabled = (route?.isCurrent ?? true) && !_submitting;
-    final card = _buildCard(context);
 
     return DropTarget(
       enable: dropEnabled,
@@ -632,112 +601,31 @@ class _NoteComposerState extends State<NoteComposer> {
       onDragDone: _handleDrop,
       child: Stack(
         children: [
-          card,
-          if (_dragActive)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.accent.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(
-                      widget.embedded ? 12 : 17,
-                    ),
-                    border: Border.all(
-                      color: AppColors.accent.withValues(alpha: 0.55),
-                      width: 1.5,
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.add_photo_alternate_outlined,
-                        color: AppColors.accent,
-                        size: 26,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildEditor(context),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                alignment: Alignment.topLeft,
+                child: _images.isEmpty
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: _buildAttachments(context),
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        '松开以添加图片',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.accentStrong,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
-            ),
+              Padding(
+                padding: EdgeInsets.only(top: _images.isEmpty ? 4 : 8),
+                child: _buildToolbar(context),
+              ),
+            ],
+          ),
+          if (_dragActive) Positioned.fill(child: _buildDropOverlay(context)),
         ],
       ),
-    );
-  }
-
-  Widget _buildCard(BuildContext context) {
-    final horizontal = widget.embedded ? 0.0 : 18.0;
-    final vertical = widget.embedded ? 0.0 : 15.0;
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(horizontal, vertical, horizontal, 0),
-          child: _buildEditor(context),
-        ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          alignment: Alignment.topLeft,
-          child: _images.isEmpty
-              ? const SizedBox.shrink()
-              : Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    horizontal,
-                    widget.embedded ? 12 : 10,
-                    horizontal,
-                    0,
-                  ),
-                  child: _buildAttachments(),
-                ),
-        ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            horizontal,
-            _images.isEmpty ? 7 : 9,
-            horizontal,
-            widget.embedded ? 0 : 10,
-          ),
-          child: _buildToolbar(),
-        ),
-      ],
-    );
-
-    if (widget.embedded) {
-      return content;
-    }
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      curve: Curves.easeOut,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(17),
-        border: Border.all(
-          color: _focused
-              ? AppColors.accent.withValues(alpha: 0.34)
-              : AppColors.border,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.ink.withValues(alpha: _focused ? 0.05 : 0.032),
-            blurRadius: _focused ? 22 : 16,
-            offset: const Offset(0, 7),
-          ),
-        ],
-      ),
-      child: content,
     );
   }
 
@@ -787,38 +675,27 @@ class _NoteComposerState extends State<NoteComposer> {
               ),
             );
           },
-          child: TextField(
+          child: SizedBox(
             key: _editorKey,
-            controller: _textController,
-            focusNode: _focusNode,
-            scrollController: _editorScroll,
-            groupId: _editorTapGroup,
-            onTapOutside: (_) {
-              _closeTagMenu(keepFocus: false);
-              _focusNode.unfocus();
-            },
-            minLines: widget.embedded ? 5 : 4,
-            maxLines: 12,
-            keyboardType: TextInputType.multiline,
-            textInputAction: TextInputAction.newline,
-            textAlignVertical: TextAlignVertical.top,
-            cursorWidth: 1.6,
-            cursorRadius: const Radius.circular(2),
-            style: Theme.of(context).textTheme.bodyLarge!.copyWith(
-              fontSize: 15.5,
-              height: 1.62,
-              color: AppColors.ink,
-              letterSpacing: 0.05,
-            ),
-            scrollPadding: const EdgeInsets.all(24),
-            decoration: InputDecoration.collapsed(
-              hintText: widget.placeholder,
-              hintStyle: const TextStyle(
-                fontSize: 15.5,
-                height: 1.62,
-                color: AppColors.inkFaint,
-                letterSpacing: 0.05,
-              ),
+            width: double.infinity,
+            child: TextArea(
+              controller: _textController,
+              focusNode: _focusNode,
+              scrollController: _editorScroll,
+              groupId: _editorTapGroup,
+              onTapOutside: (_) {
+                _closeTagMenu(keepFocus: false);
+                _focusNode.unfocus();
+              },
+              initialHeight: widget.embedded ? 176 : 116,
+              minHeight: widget.embedded ? 150 : 100,
+              maxHeight: widget.embedded ? 360 : 240,
+              expandableHeight: true,
+              autofocus: widget.autoFocus,
+              placeholder: Text(widget.placeholder),
+              keyboardType: TextInputType.multiline,
+              textInputAction: TextInputAction.newline,
+              scrollPadding: const EdgeInsets.all(24),
             ),
           ),
         );
@@ -826,47 +703,36 @@ class _NoteComposerState extends State<NoteComposer> {
     );
   }
 
-  Widget _buildAttachments() {
-    return ScrollConfiguration(
-      behavior: ScrollConfiguration.of(context).copyWith(
-        dragDevices: const {
-          PointerDeviceKind.touch,
-          PointerDeviceKind.mouse,
-          PointerDeviceKind.trackpad,
-          PointerDeviceKind.stylus,
-        },
-      ),
-      child: SizedBox(
-        height: 88,
-        child: Scrollbar(
-          controller: _attachmentScroll,
-          scrollbarOrientation: ScrollbarOrientation.bottom,
-          child: ListView.separated(
-            controller: _attachmentScroll,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(bottom: 4),
-            itemCount: _images.length,
-            separatorBuilder: (context, index) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final image = _images[index];
-              final path = _previewPath(image);
-              final name =
-                  image.pending?.fileName ?? image.existing?.fileName ?? '';
-              return _AttachmentThumbnail(
-                path: path,
-                fileName: name,
-                onPreview: () =>
-                    showImagePreview(context, path: path, fileName: name),
-                onRemove: _submitting ? null : () => _removeImage(image),
-              );
-            },
-          ),
+  Widget _buildAttachments(BuildContext context) {
+    return SizedBox(
+      height: 84,
+      child: SingleChildScrollView(
+        controller: _attachmentScroll,
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (var index = 0; index < _images.length; index++) ...[
+              if (index > 0) const SizedBox(width: 8),
+              _buildThumbnail(context, _images[index]),
+            ],
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildToolbar() {
+  Widget _buildThumbnail(BuildContext context, _ComposerImage image) {
+    final path = _previewPath(image);
+    final name = image.pending?.fileName ?? image.existing?.fileName ?? '';
+    return _AttachmentThumbnail(
+      path: path,
+      fileName: name,
+      onPreview: () => showImagePreview(context, path: path, fileName: name),
+      onRemove: _submitting ? null : () => _removeImage(image),
+    );
+  }
+
+  Widget _buildToolbar(BuildContext context) {
     final sendLabel = widget.submitLabel ?? (_isEditing ? '保存' : '发送');
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -885,51 +751,26 @@ class _NoteComposerState extends State<NoteComposer> {
             ),
             const SizedBox(width: 4),
             Tooltip(
-              message: '添加图片，也可直接拖入',
-              child: IconButton(
+              tooltip: (context) =>
+                  const TooltipContainer(child: Text('添加图片，也可直接拖入')),
+              child: IconButton.ghost(
+                enabled: !_submitting,
                 onPressed: _submitting ? null : _pickImages,
-                icon: Icon(
-                  Icons.add_photo_alternate_outlined,
-                  color: _images.isEmpty ? AppColors.inkSoft : AppColors.accent,
-                ),
+                icon: const Icon(LucideIcons.imagePlus),
               ),
             ),
-            const SizedBox(width: 4),
             if (showShortcutHint)
               Padding(
-                padding: const EdgeInsets.only(right: 10),
-                child: Text(
-                  _isMac ? '⌘ ↵' : 'Ctrl ↵',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: AppColors.inkFaint,
-                    letterSpacing: 0.2,
-                  ),
-                ),
+                padding: const EdgeInsets.only(left: 4, right: 8),
+                child: Text(_isMac ? '⌘ ↵' : 'Ctrl ↵').xSmall().muted(),
               ),
-            FilledButton(
+            PrimaryButton(
+              size: ButtonSize.small,
               onPressed: _canSend ? _submit : null,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 37),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-              ),
-              child: _submitting
-                  ? const SizedBox(
-                      width: 15,
-                      height: 15,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(sendLabel),
-                        const SizedBox(width: 5),
-                        const Icon(Icons.arrow_upward_rounded, size: 15),
-                      ],
-                    ),
+              trailing: _submitting
+                  ? null
+                  : const Icon(LucideIcons.arrowUp, size: 15),
+              child: Text(_submitting ? '保存中…' : sendLabel),
             ),
           ],
         );
@@ -937,7 +778,30 @@ class _NoteComposerState extends State<NoteComposer> {
     );
   }
 
-  bool get _isMac => Theme.of(context).platform == TargetPlatform.macOS;
+  Widget _buildDropOverlay(BuildContext context) {
+    final colors = context.colors;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.primary.withValues(alpha: 0.06),
+          borderRadius: context.radiusMd,
+          border: Border.all(color: colors.primary, width: 2),
+        ),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(LucideIcons.imagePlus, size: 24, color: colors.primary),
+              const SizedBox(height: 8),
+              const Text('松开以添加图片').small().medium(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool get _isMac => defaultTargetPlatform == TargetPlatform.macOS;
 }
 
 class _ComposerImage {
@@ -975,6 +839,8 @@ class _AttachmentThumbnailState extends State<_AttachmentThumbnail> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Semantics(
       button: true,
       label: '预览图片 ${widget.fileName}',
@@ -985,14 +851,14 @@ class _AttachmentThumbnailState extends State<_AttachmentThumbnail> {
         child: GestureDetector(
           onTap: widget.onPreview,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 130),
-            width: 84,
-            height: 84,
+            duration: const Duration(milliseconds: 120),
+            width: 80,
+            height: 80,
             decoration: BoxDecoration(
-              color: AppColors.surfaceMuted,
-              borderRadius: BorderRadius.circular(10),
+              color: colors.muted,
+              borderRadius: context.radiusSm,
               border: Border.all(
-                color: _hovered ? AppColors.borderStrong : AppColors.border,
+                color: _hovered ? colors.foreground : colors.border,
               ),
             ),
             clipBehavior: Clip.antiAlias,
@@ -1004,11 +870,11 @@ class _AttachmentThumbnailState extends State<_AttachmentThumbnail> {
                   fit: BoxFit.cover,
                   cacheWidth: 180,
                   errorBuilder: (context, error, stackTrace) {
-                    return const Center(
+                    return Center(
                       child: Icon(
-                        Icons.broken_image_outlined,
+                        LucideIcons.imageOff,
                         size: 20,
-                        color: AppColors.inkFaint,
+                        color: colors.mutedForeground,
                       ),
                     );
                   },
@@ -1016,22 +882,23 @@ class _AttachmentThumbnailState extends State<_AttachmentThumbnail> {
                 Positioned(
                   top: 4,
                   right: 4,
-                  child: Tooltip(
-                    message: '移除图片',
+                  child: Semantics(
+                    button: true,
+                    label: '移除图片',
                     child: GestureDetector(
                       onTap: widget.onRemove,
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 120),
-                        width: 21,
-                        height: 21,
+                        width: 22,
+                        height: 22,
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(
-                            alpha: _hovered ? 0.62 : 0.38,
+                            alpha: _hovered ? 0.66 : 0.45,
                           ),
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(
-                          Icons.close_rounded,
+                          LucideIcons.x,
                           size: 13,
                           color: Colors.white,
                         ),

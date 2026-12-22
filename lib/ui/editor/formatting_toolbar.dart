@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart';
 
 import '../../theme/app_theme.dart';
 import 'markdown_formatting.dart';
@@ -26,7 +26,7 @@ class MarkdownFormattingToolbar extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         _ToolButton(
-          icon: Icons.format_bold_rounded,
+          icon: LucideIcons.bold,
           tooltip: '粗体  Ctrl+B',
           onTap: enabled
               ? () =>
@@ -34,7 +34,7 @@ class MarkdownFormattingToolbar extends StatelessWidget {
               : null,
         ),
         _ToolButton(
-          icon: Icons.format_italic_rounded,
+          icon: LucideIcons.italic,
           tooltip: '斜体  Ctrl+I',
           onTap: enabled
               ? () => _run(
@@ -44,7 +44,7 @@ class MarkdownFormattingToolbar extends StatelessWidget {
               : null,
         ),
         _ToolButton(
-          icon: Icons.format_strikethrough_rounded,
+          icon: LucideIcons.strikethrough,
           tooltip: '删除线  Ctrl+Shift+X',
           onTap: enabled
               ? () => _run(
@@ -54,7 +54,7 @@ class MarkdownFormattingToolbar extends StatelessWidget {
               : null,
         ),
         _ToolButton(
-          icon: Icons.code_rounded,
+          icon: LucideIcons.code,
           tooltip: '行内代码  Ctrl+`',
           onTap: enabled
               ? () => _run(
@@ -64,7 +64,7 @@ class MarkdownFormattingToolbar extends StatelessWidget {
               : null,
         ),
         _ToolButton(
-          icon: Icons.link_rounded,
+          icon: LucideIcons.link,
           tooltip: '链接  Ctrl+K',
           onTap: enabled
               ? () =>
@@ -73,7 +73,7 @@ class MarkdownFormattingToolbar extends StatelessWidget {
         ),
         const _ToolbarDivider(),
         _ToolButton(
-          icon: Icons.format_list_bulleted_rounded,
+          icon: LucideIcons.list,
           tooltip: '无序列表',
           onTap: enabled
               ? () => _run(
@@ -83,7 +83,7 @@ class MarkdownFormattingToolbar extends StatelessWidget {
               : null,
         ),
         _ToolButton(
-          icon: Icons.format_list_numbered_rounded,
+          icon: LucideIcons.listOrdered,
           tooltip: '有序列表',
           onTap: enabled
               ? () => _run(
@@ -93,7 +93,7 @@ class MarkdownFormattingToolbar extends StatelessWidget {
               : null,
         ),
         _ToolButton(
-          icon: Icons.format_quote_rounded,
+          icon: LucideIcons.quote,
           tooltip: '引用',
           onTap: enabled
               ? () =>
@@ -114,12 +114,12 @@ class _ToolbarDivider extends StatelessWidget {
       width: 1,
       height: 18,
       margin: const EdgeInsets.symmetric(horizontal: 5),
-      color: AppColors.border,
+      color: context.colors.border,
     );
   }
 }
 
-class _ToolButton extends StatefulWidget {
+class _ToolButton extends StatelessWidget {
   const _ToolButton({
     required this.icon,
     required this.tooltip,
@@ -131,54 +131,14 @@ class _ToolButton extends StatefulWidget {
   final VoidCallback? onTap;
 
   @override
-  State<_ToolButton> createState() => _ToolButtonState();
-}
-
-class _ToolButtonState extends State<_ToolButton> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final disabled = widget.onTap == null;
-    return Semantics(
-      button: true,
-      enabled: !disabled,
-      label: widget.tooltip,
-      child: Tooltip(
-        excludeFromSemantics: true,
-        message: widget.tooltip,
-        child: MouseRegion(
-          cursor: disabled
-              ? SystemMouseCursors.basic
-              : SystemMouseCursors.click,
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              width: 29,
-              height: 29,
-              margin: const EdgeInsets.symmetric(horizontal: 1),
-              decoration: BoxDecoration(
-                color: _hovered && !disabled
-                    ? AppColors.ink.withValues(alpha: 0.055)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(7),
-              ),
-              child: Icon(
-                widget.icon,
-                size: 18,
-                color: disabled
-                    ? AppColors.inkFaint.withValues(alpha: 0.5)
-                    : _hovered
-                    ? AppColors.ink
-                    : AppColors.inkSoft,
-              ),
-            ),
-          ),
-        ),
+    final disabled = onTap == null;
+    return Tooltip(
+      tooltip: (context) => TooltipContainer(child: Text(tooltip)),
+      child: IconButton.ghost(
+        enabled: !disabled,
+        onPressed: onTap,
+        icon: Icon(icon),
       ),
     );
   }

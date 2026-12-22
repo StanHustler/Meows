@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart';
 
 import '../../theme/app_theme.dart';
 
@@ -36,106 +36,95 @@ class TagAutocompleteMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final hasSuggestions = suggestions.isNotEmpty;
     final visibleRows = math.min(suggestions.length, hasSuggestions ? 6 : 0);
     final listHeight = visibleRows * _itemExtent;
     final emptyHeight = !hasSuggestions ? 54.0 : 0.0;
     final height = emptyHeight + listHeight + 34;
 
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: AppRadii.medium,
-          border: Border.all(color: AppColors.border),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.ink.withValues(alpha: 0.08),
-              blurRadius: 22,
-              offset: const Offset(0, 9),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (!hasSuggestions)
-              Container(
-                height: emptyHeight,
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                child: Text(
-                  query.isEmpty ? '还没有标签。输入名称即可创建，例如 #灵感' : '没有匹配的标签，可创建新标签',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    height: 1.45,
-                    color: AppColors.inkFaint,
-                  ),
-                ),
-              ),
-            if (hasSuggestions)
-              Expanded(
-                child: ListView.builder(
-                  controller: scrollController,
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  itemExtent: _itemExtent,
-                  itemCount: suggestions.length,
-                  itemBuilder: (context, index) {
-                    final suggestion = suggestions[index];
-                    return _SuggestionRow(
-                      suggestion: suggestion,
-                      selected: selectedIndex == index,
-                      onTap: () => onSelect(suggestion),
-                    );
-                  },
-                ),
-              ),
-            Container(
-              height: 33,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: AppColors.border)),
-              ),
-              child: Row(
-                children: [
-                  const _KeyHint('↑↓'),
-                  const SizedBox(width: 4),
-                  const Text(
-                    '选择',
-                    style: TextStyle(fontSize: 10, color: AppColors.inkFaint),
-                  ),
-                  const SizedBox(width: 12),
-                  const _KeyHint('↵'),
-                  const SizedBox(width: 4),
-                  const Text(
-                    '确认',
-                    style: TextStyle(fontSize: 10, color: AppColors.inkFaint),
-                  ),
-                  const SizedBox(width: 12),
-                  const _KeyHint('esc'),
-                  const SizedBox(width: 4),
-                  const Text(
-                    '关闭',
-                    style: TextStyle(fontSize: 10, color: AppColors.inkFaint),
-                  ),
-                  const Spacer(),
-                  const Text(
-                    '标签',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.inkFaint,
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: colors.popover,
+        borderRadius: context.radiusMd,
+        border: Border.all(color: colors.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.10),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!hasSuggestions)
+            SizedBox(
+              height: emptyHeight,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 11, 12, 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Icon(
+                        LucideIcons.info,
+                        size: 14,
+                        color: colors.mutedForeground,
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        query.isEmpty
+                            ? '还没有标签。输入名称即可创建，例如 #灵感'
+                            : '没有匹配的标签，可创建新标签',
+                      ).small().muted(),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ],
-        ),
+          if (hasSuggestions)
+            Expanded(
+              child: ListView.builder(
+                controller: scrollController,
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                itemExtent: _itemExtent,
+                itemCount: suggestions.length,
+                itemBuilder: (context, index) {
+                  final suggestion = suggestions[index];
+                  return _SuggestionRow(
+                    suggestion: suggestion,
+                    selected: selectedIndex == index,
+                    onTap: () => onSelect(suggestion),
+                  );
+                },
+              ),
+            ),
+          Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: colors.muted.withValues(alpha: 0.5),
+              border: Border(top: BorderSide(color: colors.border)),
+            ),
+            child: Row(
+              children: [
+                Text('↑↓ 选择   ↵ 确认   Esc 关闭').xSmall().muted(),
+                const Spacer(),
+                Text('标签').xSmall().muted(),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -161,7 +150,11 @@ class _SuggestionRowState extends State<_SuggestionRow> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final active = widget.selected || _hovered;
+    final create = widget.suggestion.isCreate;
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -173,103 +166,50 @@ class _SuggestionRowState extends State<_SuggestionRow> {
           margin: const EdgeInsets.symmetric(horizontal: 6),
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
-            color: active ? AppColors.accentWash : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+            color: active ? colors.accent : Colors.transparent,
+            borderRadius: context.radiusSm,
           ),
           child: Row(
             children: [
-              Container(
-                width: 22,
-                height: 22,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: widget.suggestion.isCreate
-                      ? AppColors.accent.withValues(alpha: 0.1)
-                      : AppColors.surfaceMuted,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: widget.suggestion.isCreate
-                    ? const Icon(
-                        Icons.add_rounded,
-                        size: 14,
-                        color: AppColors.accent,
-                      )
-                    : const Text(
-                        '#',
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.inkSoft,
-                        ),
-                      ),
+              Icon(
+                create ? LucideIcons.plus : LucideIcons.hash,
+                size: 14,
+                color: active
+                    ? colors.accentForeground
+                    : colors.mutedForeground,
               ),
-              const SizedBox(width: 9),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  widget.suggestion.isCreate
+                  create
                       ? '创建 #${widget.suggestion.name}'
                       : widget.suggestion.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.3,
-                    fontWeight: widget.suggestion.isCreate
-                        ? FontWeight.w500
-                        : FontWeight.w500,
-                    color: widget.suggestion.isCreate
-                        ? AppColors.accentStrong
-                        : AppColors.ink,
+                  style: theme.typography.small.copyWith(
+                    color: active ? colors.accentForeground : colors.foreground,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
               if (widget.suggestion.count != null)
                 Text(
                   '${widget.suggestion.count}',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: AppColors.inkFaint,
+                  style: theme.typography.xSmall.copyWith(
+                    color: colors.mutedForeground,
                   ),
                 ),
               if (active)
-                const Padding(
-                  padding: EdgeInsets.only(left: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
                   child: Icon(
-                    Icons.subdirectory_arrow_left_rounded,
-                    size: 14,
-                    color: AppColors.accent,
+                    LucideIcons.cornerDownLeft,
+                    size: 13,
+                    color: colors.accentForeground,
                   ),
                 ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _KeyHint extends StatelessWidget {
-  const _KeyHint(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceMuted,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 9,
-          height: 1.2,
-          fontWeight: FontWeight.w500,
-          color: AppColors.inkSoft,
         ),
       ),
     );

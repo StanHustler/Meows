@@ -1,7 +1,6 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart';
 
-import '../../theme/app_theme.dart';
 import '../../utils/tag_parser.dart';
 
 /// Builds inline spans for the lightweight Markdown dialect used by meows.
@@ -13,13 +12,33 @@ List<InlineSpan> buildInlineSpans(
   required TextStyle baseStyle,
   bool showDelimiters = false,
   TextStyle? markerStyle,
+  ColorScheme? colorScheme,
+  TextStyle? inlineCodeStyle,
   ValueChanged<String>? onLinkTap,
   ValueChanged<String>? onTagTap,
   List<TapGestureRecognizer>? recognizers,
 }) {
+  final colors = colorScheme ?? ColorSchemes.lightSlate;
   final spans = <InlineSpan>[];
   final buffer = StringBuffer();
-  final markers = markerStyle ?? baseStyle.copyWith(color: AppColors.inkFaint);
+  final markers =
+      markerStyle ?? baseStyle.copyWith(color: colors.mutedForeground);
+  final codeStyle =
+      inlineCodeStyle ??
+      baseStyle.copyWith(
+        fontFamily: 'monospace',
+        backgroundColor: colors.muted,
+        color: colors.foreground,
+        fontSize: (baseStyle.fontSize ?? 16) - 1,
+        height: 1.45,
+      );
+  final linkStyle = baseStyle.copyWith(
+    color: colors.foreground,
+    decoration: TextDecoration.underline,
+    decorationColor: colors.mutedForeground,
+    decorationThickness: 1.2,
+    fontWeight: FontWeight.w500,
+  );
 
   void flush() {
     if (buffer.isEmpty) {
@@ -63,18 +82,7 @@ List<InlineSpan> buildInlineSpans(
         flush();
         addMarker('`');
         spans.add(
-          TextSpan(
-            text: text.substring(index + 1, close),
-            style: baseStyle.copyWith(
-              fontFamily: 'Consolas',
-              fontFamilyFallback: const ['Cascadia Mono', 'Menlo', 'monospace'],
-              fontSize: (baseStyle.fontSize ?? 15) - 1,
-              backgroundColor: AppColors.codeBackground,
-              color: AppColors.ink,
-              height: 1.45,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
+          TextSpan(text: text.substring(index + 1, close), style: codeStyle),
         );
         addMarker('`');
         index = close + 1;
@@ -94,13 +102,7 @@ List<InlineSpan> buildInlineSpans(
         }
         addTapSpan(
           label,
-          baseStyle.copyWith(
-            color: AppColors.accentStrong,
-            decoration: TextDecoration.underline,
-            decorationColor: AppColors.accent.withValues(alpha: 0.55),
-            decorationThickness: 1.2,
-            fontWeight: FontWeight.w500,
-          ),
+          linkStyle,
           onLinkTap == null ? null : () => onLinkTap(url),
         );
         if (showDelimiters) {
@@ -140,7 +142,7 @@ List<InlineSpan> buildInlineSpans(
             text: text.substring(index + 2, close),
             style: baseStyle.copyWith(
               decoration: TextDecoration.lineThrough,
-              decorationColor: AppColors.inkFaint,
+              decorationColor: colors.mutedForeground,
             ),
           ),
         );
@@ -186,12 +188,7 @@ List<InlineSpan> buildInlineSpans(
           flush();
           addTapSpan(
             raw,
-            baseStyle.copyWith(
-              color: AppColors.accentStrong,
-              decoration: TextDecoration.underline,
-              decorationColor: AppColors.accent.withValues(alpha: 0.55),
-              decorationThickness: 1.2,
-            ),
+            linkStyle,
             onLinkTap == null ? null : () => onLinkTap(raw),
           );
           buffer.write(trailing);
@@ -215,7 +212,7 @@ List<InlineSpan> buildInlineSpans(
           addTapSpan(
             '#$name',
             baseStyle.copyWith(
-              color: AppColors.accentStrong,
+              color: colors.foreground,
               fontWeight: FontWeight.w500,
             ),
             onTagTap == null ? null : () => onTagTap(name),
@@ -238,25 +235,37 @@ class InlineMarkdownTheme {
   const InlineMarkdownTheme({
     required this.baseStyle,
     required this.markerStyle,
+    required this.colorScheme,
+    required this.inlineCodeStyle,
   });
 
   final TextStyle baseStyle;
   final TextStyle markerStyle;
+  final ColorScheme colorScheme;
+  final TextStyle inlineCodeStyle;
 
   factory InlineMarkdownTheme.fromContext(BuildContext context) {
-    final base = Theme.of(context).textTheme.bodyLarge!.copyWith(
-      fontSize: 15.5,
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final base = theme.typography.p.copyWith(
+      color: colors.foreground,
       height: 1.62,
-      color: AppColors.ink,
-      letterSpacing: 0.05,
     );
     return InlineMarkdownTheme(
       baseStyle: base,
       markerStyle: base.copyWith(
-        color: AppColors.inkFaint.withValues(alpha: 0.68),
+        color: colors.mutedForeground.withValues(alpha: 0.75),
         fontWeight: FontWeight.w400,
         fontStyle: FontStyle.normal,
         decoration: TextDecoration.none,
+      ),
+      colorScheme: colors,
+      inlineCodeStyle: theme.typography.inlineCode.copyWith(
+        backgroundColor: colors.muted,
+        color: colors.foreground,
+        fontSize: (base.fontSize ?? 16) - 1,
+        height: 1.45,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }

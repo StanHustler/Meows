@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '../markdown/inline_markdown.dart';
 
@@ -33,6 +33,8 @@ class MarkdownEditingController extends TextEditingController {
         baseStyle: base,
         showDelimiters: true,
         markerStyle: theme.markerStyle,
+        colorScheme: theme.colorScheme,
+        inlineCodeStyle: theme.inlineCodeStyle,
       ),
     );
   }
