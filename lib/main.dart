@@ -13,7 +13,11 @@ Future<void> main() async {
     final store = await LocalStore.open();
     final controller = NotesController(store: store);
     await controller.initialize();
-    runApp(MeowsApp(controller: controller));
+    final themeController = AppThemeController(
+      store: AppThemeStore(store.root),
+    );
+    await themeController.load();
+    runApp(MeowsApp(controller: controller, themeController: themeController));
   } catch (error) {
     runApp(_StartupErrorApp(message: error.toString()));
   }
@@ -30,7 +34,8 @@ class _StartupErrorApp extends StatelessWidget {
       title: 'meows',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
-      themeMode: ThemeMode.light,
+      darkTheme: buildAppTheme(brightness: Brightness.dark),
+      themeMode: ThemeMode.system,
       locale: const Locale('zh'),
       supportedLocales: const [Locale('zh'), Locale('en')],
       home: AppThemeScope(

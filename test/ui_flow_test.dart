@@ -12,9 +12,12 @@ import 'package:meows/state/notes_controller.dart';
 import 'package:meows/theme/app_theme.dart';
 import 'package:meows/ui/composer/note_composer.dart';
 import 'package:meows/ui/sidebar.dart';
+import 'package:meows/ui/sidebar/sidebar_stats.dart';
 import 'package:meows/ui/widgets/app_feedback.dart';
 import 'package:meows/ui/widgets/windows_title_bar.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
+
+import 'wysiwyg_test_helpers.dart';
 
 void main() {
   late Directory tempDir;
@@ -94,7 +97,7 @@ void main() {
     await tester.pumpWidget(MeowsApp(controller: controller));
     await pumpUi(tester);
 
-    expect(find.byType(TextArea), findsOneWidget);
+    expect(richEditorFinder(), findsOneWidget);
     expect(find.byIcon(LucideIcons.panelLeftOpen), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -217,9 +220,19 @@ void main() {
         matching: find.text('0'),
       );
       expect(sidebarNumbers, findsWidgets);
-      for (var i = 0; i < sidebarNumbers.evaluate().length; i++) {
+      // The stats panel also renders numbers; only the navigation counts use
+      // the right-aligned count column this test is checking.
+      final sidebarCountNumbers = sidebarNumbers.evaluate().where(
+        (element) =>
+            element.findAncestorWidgetOfExactType<SidebarStats>() == null,
+      );
+      expect(sidebarCountNumbers, isNotEmpty);
+      for (final element in sidebarCountNumbers) {
+        final number = find.byElementPredicate(
+          (candidate) => identical(candidate, element),
+        );
         expect(
-          tester.getTopRight(sidebarNumbers.at(i)).dx,
+          tester.getTopRight(number).dx,
           closeTo(tester.getTopRight(sidebarIcon).dx, 0.01),
         );
       }
@@ -304,7 +317,17 @@ void main() {
     final theme = Theme.of(tester.element(sidebar));
     for (final label in ['笔记', '标签']) {
       final sectionLabel = tester.widget<Text>(
-        find.descendant(of: sidebar, matching: find.text(label)),
+        find.byElementPredicate((element) {
+          final widget = element.widget;
+          if (widget is! Text || widget.data != label) {
+            return false;
+          }
+          if (element.findAncestorWidgetOfExactType<Sidebar>() == null) {
+            return false;
+          }
+          // The stats panel reuses the 笔记 / 标签 labels for its columns.
+          return element.findAncestorWidgetOfExactType<SidebarStats>() == null;
+        }),
       );
       expect(sectionLabel.style!.fontSize, theme.typography.xSmall.fontSize);
       expect(
@@ -322,7 +345,7 @@ void main() {
     await tester.pumpWidget(MeowsApp(controller: controller));
     await pumpUi(tester);
 
-    showAppSnackBar(tester.element(find.byType(TextArea)), '已复制正文');
+    showAppSnackBar(tester.element(richEditorFinder()), '已复制正文');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('已复制正文'), findsOneWidget);
@@ -383,12 +406,11 @@ void main() {
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.text('编辑笔记'), findsOneWidget);
 
-    final dialogTextarea = find.descendant(
-      of: find.byType(AlertDialog),
-      matching: find.byType(TextArea),
+    await enterRichMarkdown(
+      tester,
+      '更新后的内容 #新标签',
+      scope: find.byType(AlertDialog),
     );
-    await tester.enterText(dialogTextarea, '更新后的内容 #新标签');
-    await tester.pump();
     await tester.tap(
       find.descendant(
         of: find.byType(AlertDialog),

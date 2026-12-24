@@ -41,6 +41,9 @@ dependencies:
   url_launcher: ^6.3.3
   shadcn_flutter: ^0.0.55
   window_manager: ^0.6.0
+  flutter_quill: ^11.6.0
+  markdown_quill: ^4.3.0
+  markdown: ^7.4.0
 
 dev_dependencies:
   flutter_test:

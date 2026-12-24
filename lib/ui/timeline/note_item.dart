@@ -267,19 +267,19 @@ class _NoteImageState extends State<_NoteImage> {
                     duration: const Duration(milliseconds: 120),
                     opacity: _hovered ? 1 : 0,
                     child: ColoredBox(
-                      color: Colors.black.withValues(alpha: 0.18),
+                      color: context.imageOverlayColor,
                       child: Center(
                         child: Container(
                           width: 28,
                           height: 28,
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.5),
+                            color: context.imageActionBackground,
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(
+                          child: Icon(
                             LucideIcons.maximize2,
                             size: 13,
-                            color: Colors.white,
+                            color: context.imageActionForeground,
                           ),
                         ),
                       ),

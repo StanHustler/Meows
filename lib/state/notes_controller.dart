@@ -19,6 +19,7 @@ class NotesController extends ChangeNotifier {
   Future<void> _saveTail = Future.value();
 
   String? _selectedTagId;
+  DateTime? _selectedDay;
   String? _storageError;
   String? _loadWarning;
   bool _isReady = false;
@@ -27,6 +28,9 @@ class NotesController extends ChangeNotifier {
   String? get storageError => _storageError;
   String? get loadWarning => _loadWarning;
   String? get selectedTagId => _selectedTagId;
+  DateTime? get selectedDay => _selectedDay;
+
+  bool get hasActiveFilter => _selectedTagId != null || _selectedDay != null;
 
   List<Note> get notes => List<Note>.unmodifiable(_notes);
 
@@ -37,13 +41,57 @@ class NotesController extends ChangeNotifier {
   }
 
   List<Note> get visibleNotes {
-    final tagId = _selectedTagId;
-    if (tagId == null) {
-      return notes;
+    final scoped = _tagScopedNotes();
+    final day = _selectedDay;
+    if (day == null) {
+      return List<Note>.unmodifiable(scoped);
     }
     return List<Note>.unmodifiable(
-      _notes.where((note) => note.tagIds.contains(tagId)),
+      scoped.where((note) => _isSameLocalDay(note.createdAt, day)),
     );
+  }
+
+  List<Note> _tagScopedNotes() {
+    final tagId = _selectedTagId;
+    if (tagId == null) {
+      return _notes;
+    }
+    return _notes.where((note) => note.tagIds.contains(tagId)).toList();
+  }
+
+  /// Number of notes per local calendar day, respecting the active tag filter
+  /// but ignoring the selected day so the calendar keeps its highlights while
+  /// a day is being viewed.
+  Map<DateTime, int> get noteCountsByDay {
+    final counts = <DateTime, int>{};
+    for (final note in _tagScopedNotes()) {
+      final local = note.createdAt.toLocal();
+      final day = DateTime(local.year, local.month, local.day);
+      counts[day] = (counts[day] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  /// Number of calendar days from the oldest note's local date through today.
+  ///
+  /// Both endpoints are included, so a first note written today counts as one
+  /// day. Returns 0 when there are no notes.
+  int get daysSinceFirstNote {
+    if (_notes.isEmpty) {
+      return 0;
+    }
+    var oldest = _notes.first.createdAt.toLocal();
+    for (final note in _notes) {
+      final local = note.createdAt.toLocal();
+      if (local.isBefore(oldest)) {
+        oldest = local;
+      }
+    }
+    final now = DateTime.now();
+    final start = DateTime.utc(oldest.year, oldest.month, oldest.day);
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final days = today.difference(start).inDays + 1;
+    return days < 1 ? 0 : days;
   }
 
   NoteTag? get selectedTag {
@@ -91,10 +139,31 @@ class NotesController extends ChangeNotifier {
   }
 
   void selectAllNotes() {
-    if (_selectedTagId == null) {
+    if (_selectedTagId == null && _selectedDay == null) {
       return;
     }
     _selectedTagId = null;
+    _selectedDay = null;
+    notifyListeners();
+  }
+
+  /// Filters the notes to a single local calendar day, or clears the day
+  /// filter when [day] is null.
+  void selectDay(DateTime? day) {
+    final normalized = day == null
+        ? null
+        : DateTime(day.year, day.month, day.day);
+    if (_selectedDay == normalized) {
+      return;
+    }
+    _selectedDay = normalized;
+    notifyListeners();
+  }
+
+  /// Selects [day] or clears it when it is already the active day filter.
+  void toggleDay(DateTime day) {
+    final normalized = DateTime(day.year, day.month, day.day);
+    _selectedDay = _selectedDay == normalized ? null : normalized;
     notifyListeners();
   }
 
@@ -166,6 +235,9 @@ class NotesController extends ChangeNotifier {
       _notes.insert(0, note);
       if (_selectedTagId != null && !note.tagIds.contains(_selectedTagId)) {
         _selectedTagId = null;
+      }
+      if (_selectedDay != null && !_isSameLocalDay(_selectedDay!, now)) {
+        _selectedDay = null;
       }
       _storageError = null;
       notifyListeners();
@@ -351,5 +423,13 @@ class NotesController extends ChangeNotifier {
       return error.message;
     }
     return '本地保存失败，请稍后重试。';
+  }
+
+  bool _isSameLocalDay(DateTime a, DateTime b) {
+    final localA = a.toLocal();
+    final localB = b.toLocal();
+    return localA.year == localB.year &&
+        localA.month == localB.month &&
+        localA.day == localB.day;
   }
 }

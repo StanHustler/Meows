@@ -1,3 +1,5 @@
+// ignore_for_file: experimental_member_use
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -5,7 +7,9 @@ import 'dart:math' as math;
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show TextSelectionThemeData;
 import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart';
 import 'package:path/path.dart' as p;
 import 'package:shadcn_flutter/shadcn_flutter.dart';
 
@@ -16,9 +20,10 @@ import '../../state/notes_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/tag_parser.dart';
 import '../dialogs/image_preview_dialog.dart';
+import '../dialogs/link_editor_dialog.dart';
 import '../editor/formatting_toolbar.dart';
-import '../editor/markdown_editing_controller.dart';
-import '../editor/markdown_formatting.dart';
+import '../editor/markdown_quill_bridge.dart';
+import '../editor/rich_markdown_formatting.dart';
 import '../editor/tag_autocomplete_menu.dart';
 import '../widgets/app_feedback.dart';
 
@@ -73,14 +78,13 @@ class NoteComposer extends StatefulWidget {
 }
 
 class _NoteComposerState extends State<NoteComposer> {
-  late final MarkdownEditingController _textController;
+  late final QuillController _editorController;
   late final FocusNode _focusNode;
   final OverlayPortalController _tagOverlay = OverlayPortalController();
   final ScrollController _editorScroll = ScrollController();
   final ScrollController _tagScroll = ScrollController();
   final ScrollController _attachmentScroll = ScrollController();
   final GlobalKey _editorKey = GlobalKey();
-  final Object _editorTapGroup = Object();
 
   final List<_ComposerImage> _images = [];
   List<TagSuggestion> _suggestions = [];
@@ -89,34 +93,36 @@ class _NoteComposerState extends State<NoteComposer> {
   bool _suppressTagMenu = false;
   bool _dragActive = false;
   bool _submitting = false;
-  late String _lastText;
   int _selectedSuggestion = 0;
   double _editorWidth = 0;
   double _popupLeft = 0;
   double _popupTop = 0;
 
   bool get _isEditing => widget.initialNote != null;
+  String get _plainText => _editorController.document.toPlainText();
   bool get _canSend =>
-      !_submitting &&
-      (_textController.text.trim().isNotEmpty || _images.isNotEmpty);
+      !_submitting && (_plainText.trim().isNotEmpty || _images.isNotEmpty);
 
   @override
   void initState() {
     super.initState();
-    _textController = MarkdownEditingController(
-      text: widget.initialNote?.content ?? '',
+    final initialDocument = markdownToDocument(
+      widget.initialNote?.content ?? '',
     );
-    _lastText = _textController.text;
-    _focusNode = FocusNode(
-      debugLabel: 'meows-composer',
-      onKeyEvent: _onEditorKey,
+    final initialLength = initialDocument.toPlainText().length;
+    _editorController = QuillController(
+      document: initialDocument,
+      selection: TextSelection.collapsed(
+        offset: widget.initialNote == null ? 0 : math.max(0, initialLength - 1),
+      ),
     );
+    _focusNode = FocusNode(debugLabel: 'meows-composer');
     if (widget.initialNote != null) {
       for (final attachment in widget.initialNote!.attachments) {
         _images.add(_ComposerImage.existing(attachment));
       }
     }
-    _textController.addListener(_handleEditorChanged);
+    _editorController.addListener(_handleEditorChanged);
     _focusNode.addListener(_handleFocusChanged);
     if (widget.autoFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -129,9 +135,9 @@ class _NoteComposerState extends State<NoteComposer> {
 
   @override
   void dispose() {
-    _textController.removeListener(_handleEditorChanged);
+    _editorController.removeListener(_handleEditorChanged);
     _focusNode.removeListener(_handleFocusChanged);
-    _textController.dispose();
+    _editorController.dispose();
     _focusNode.dispose();
     _editorScroll.dispose();
     _tagScroll.dispose();
@@ -143,34 +149,32 @@ class _NoteComposerState extends State<NoteComposer> {
     if (!mounted) {
       return;
     }
-    if (!_focusNode.hasFocus && _tagMenuOpen) {
-      _closeTagMenu(keepFocus: false);
+    if (!_focusNode.hasFocus) {
+      if (_tagMenuOpen) {
+        _closeTagMenu(keepFocus: false);
+      }
+      return;
     }
+    _syncTagMenu();
   }
 
   void _handleEditorChanged() {
     if (!mounted) {
       return;
     }
-    final currentText = _textController.text;
-    final textChanged = currentText != _lastText;
-    _lastText = currentText;
     if (_suppressTagMenu) {
       setState(() {});
       return;
     }
-    if (!textChanged) {
-      if (_tagMenuOpen) {
-        _closeTagMenu();
-      }
-      return;
-    }
+    _syncTagMenu();
+  }
 
-    final value = _textController.value;
-    final selection = value.selection;
+  void _syncTagMenu() {
+    final text = _plainText;
+    final selection = _editorController.selection;
     ActiveTagQuery? active;
-    if (selection.isValid && selection.isCollapsed) {
-      active = findActiveTagQuery(value.text, selection.extentOffset);
+    if (_focusNode.hasFocus && selection.isValid && selection.isCollapsed) {
+      active = findActiveTagQuery(text, selection.extentOffset);
     }
 
     final previousQuery = _activeTag?.query;
@@ -346,9 +350,9 @@ class _NoteComposerState extends State<NoteComposer> {
     return emptyHeight + listHeight + 34;
   }
 
-  KeyEventResult _onEditorKey(FocusNode node, KeyEvent event) {
+  KeyEventResult? _onEditorKey(KeyEvent event, Node? node) {
     if (event is KeyUpEvent) {
-      return KeyEventResult.ignored;
+      return null;
     }
     final keyboard = HardwareKeyboard.instance;
     final primary = keyboard.isControlPressed || keyboard.isMetaPressed;
@@ -362,26 +366,30 @@ class _NoteComposerState extends State<NoteComposer> {
       }
       if (keyboard.isShiftPressed && key == LogicalKeyboardKey.keyX) {
         _applyFormatting(
-          () => MarkdownFormatting.strikethrough(_textController),
+          () => RichMarkdownFormatting.strikethrough(_editorController),
         );
         return KeyEventResult.handled;
       }
       if (!keyboard.isShiftPressed) {
         if (key == LogicalKeyboardKey.keyB) {
-          _applyFormatting(() => MarkdownFormatting.bold(_textController));
+          _applyFormatting(
+            () => RichMarkdownFormatting.bold(_editorController),
+          );
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.keyI) {
-          _applyFormatting(() => MarkdownFormatting.italic(_textController));
+          _applyFormatting(
+            () => RichMarkdownFormatting.italic(_editorController),
+          );
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.keyK) {
-          _applyFormatting(() => MarkdownFormatting.link(_textController));
+          unawaited(_editLink());
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.backquote) {
           _applyFormatting(
-            () => MarkdownFormatting.inlineCode(_textController),
+            () => RichMarkdownFormatting.inlineCode(_editorController),
           );
           return KeyEventResult.handled;
         }
@@ -389,7 +397,7 @@ class _NoteComposerState extends State<NoteComposer> {
     }
 
     if (!_tagMenuOpen) {
-      return KeyEventResult.ignored;
+      return null;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
       _moveSuggestion(1);
@@ -404,7 +412,7 @@ class _NoteComposerState extends State<NoteComposer> {
         key == LogicalKeyboardKey.tab) {
       if (_suggestions.isEmpty) {
         _closeTagMenu();
-        return KeyEventResult.ignored;
+        return null;
       }
       _selectSuggestion(
         _suggestions[_selectedSuggestion.clamp(0, _suggestions.length - 1)],
@@ -415,12 +423,46 @@ class _NoteComposerState extends State<NoteComposer> {
       _closeTagMenu();
       return KeyEventResult.handled;
     }
-    return KeyEventResult.ignored;
+    return null;
   }
 
   void _applyFormatting(VoidCallback action) {
     _closeTagMenu(keepFocus: false);
     action();
+    _focusNode.requestFocus();
+  }
+
+  Future<void> _editLink() async {
+    _closeTagMenu(keepFocus: false);
+    final plainText = _plainText;
+    final selection = _editorController.selection;
+    if (!selection.isValid) {
+      return;
+    }
+    final normalized = TextSelection(
+      baseOffset: selection.start.clamp(0, plainText.length),
+      extentOffset: selection.end.clamp(0, plainText.length),
+    );
+    final attributes = _editorController.getSelectionStyle().attributes;
+    final existingUrl = attributes[Attribute.link.key]?.value;
+    final url = await showLinkEditorDialog(
+      context,
+      initialUrl: existingUrl is String ? existingUrl : null,
+      hasSelection: !normalized.isCollapsed,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (url == null) {
+      _focusNode.requestFocus();
+      return;
+    }
+    RichMarkdownFormatting.applyLink(
+      _editorController,
+      selection: normalized,
+      url: url,
+    );
+    setState(() {});
     _focusNode.requestFocus();
   }
 
@@ -430,18 +472,19 @@ class _NoteComposerState extends State<NoteComposer> {
       _closeTagMenu();
       return;
     }
-    final text = _textController.text;
+    final text = _plainText;
     final before = text.substring(0, active.start);
     final after = text.substring(active.end);
     final suffix = after.isEmpty || !RegExp(r'^\s').hasMatch(after) ? ' ' : '';
     final replacement = '#${suggestion.name}$suffix';
-    final newText = before + replacement + after;
     final caret = before.length + replacement.length;
 
     _suppressTagMenu = true;
-    _textController.value = TextEditingValue(
-      text: newText,
-      selection: TextSelection.collapsed(offset: caret),
+    _editorController.replaceText(
+      active.start,
+      active.end - active.start,
+      replacement,
+      TextSelection.collapsed(offset: caret),
     );
     _suppressTagMenu = false;
     _closeTagMenu(keepFocus: true);
@@ -527,7 +570,7 @@ class _NoteComposerState extends State<NoteComposer> {
     setState(() => _submitting = true);
 
     final payload = ComposerPayload(
-      content: _textController.text,
+      content: documentToMarkdown(_editorController.document),
       retainedAttachments: _images
           .where((image) => image.existing != null)
           .map((image) => image.existing!)
@@ -545,7 +588,7 @@ class _NoteComposerState extends State<NoteComposer> {
       }
       if (!_isEditing) {
         _suppressTagMenu = true;
-        _textController.clear();
+        _editorController.document = Document();
         _suppressTagMenu = false;
         setState(() {
           _images.clear();
@@ -659,8 +702,7 @@ class _NoteComposerState extends State<NoteComposer> {
                   Positioned(
                     left: _popupLeft,
                     top: _popupTop,
-                    child: TapRegion(
-                      groupId: _editorTapGroup,
+                    child: TextFieldTapRegion(
                       child: TagAutocompleteMenu(
                         suggestions: _suggestions,
                         selectedIndex: _selectedSuggestion,
@@ -678,29 +720,127 @@ class _NoteComposerState extends State<NoteComposer> {
           child: SizedBox(
             key: _editorKey,
             width: double.infinity,
-            child: TextArea(
-              controller: _textController,
-              focusNode: _focusNode,
-              scrollController: _editorScroll,
-              groupId: _editorTapGroup,
-              onTapOutside: (_) {
-                _closeTagMenu(keepFocus: false);
-                _focusNode.unfocus();
-              },
-              initialHeight: widget.embedded ? 176 : 116,
-              minHeight: widget.embedded ? 150 : 100,
-              maxHeight: widget.embedded ? 360 : 240,
-              expandableHeight: true,
-              autofocus: widget.autoFocus,
-              placeholder: Text(widget.placeholder),
-              keyboardType: TextInputType.multiline,
-              textInputAction: TextInputAction.newline,
-              scrollPadding: const EdgeInsets.all(24),
-            ),
+            child: _buildRichEditor(context),
           ),
         );
       },
     );
+  }
+
+  Widget _buildRichEditor(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final scaling = theme.scaling;
+    final densityGap = theme.density.baseGap * scaling;
+    final contentPadding = theme.density.baseContentPadding * scaling;
+    final inputPadding = EdgeInsets.symmetric(
+      horizontal: contentPadding * 0.75,
+      vertical: densityGap,
+    );
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: colors.input.withValues(alpha: 0.3),
+        borderRadius: context.radiusMd,
+        border: Border.all(color: colors.border),
+      ),
+      child: QuillEditor(
+        focusNode: _focusNode,
+        scrollController: _editorScroll,
+        controller: _editorController,
+        config: QuillEditorConfig(
+          placeholder: widget.placeholder,
+          padding: inputPadding,
+          minHeight: widget.embedded ? 176 : 116,
+          maxHeight: widget.embedded ? 360 : 240,
+          autoFocus: false,
+          scrollable: true,
+          showCursor: true,
+          onKeyPressed: _onEditorKey,
+          characterShortcutEvents: standardCharactersShortcutEvents,
+          spaceShortcutEvents: [
+            formatOrderedNumberToList,
+            formatHyphenToBulletList,
+          ],
+          customStyles: _richTextStyles(context),
+          textSelectionThemeData: TextSelectionThemeData(
+            cursorColor: colors.primary,
+            selectionColor: colors.primary.withValues(alpha: 0.25),
+          ),
+          onTapOutsideEnabled: true,
+          onTapOutside: (event, focusNode) {
+            _closeTagMenu(keepFocus: false);
+            focusNode.unfocus();
+          },
+        ),
+      ),
+    );
+  }
+
+  DefaultStyles _richTextStyles(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final base = theme.typography.p.copyWith(
+      color: colors.foreground,
+      height: 1.62,
+    );
+    const horizontal = HorizontalSpacing(0, 0);
+    const zero = VerticalSpacing.zero;
+    final inlineCodeStyle = theme.typography.inlineCode.copyWith(
+      color: colors.foreground,
+      fontSize: (base.fontSize ?? 16) - 1,
+      height: 1.45,
+    );
+    return DefaultStyles(
+      color: colors.foreground,
+      paragraph: DefaultTextBlockStyle(base, horizontal, zero, zero, null),
+      bold: const TextStyle(fontWeight: FontWeight.w600),
+      italic: const TextStyle(fontStyle: FontStyle.italic),
+      strikeThrough: TextStyle(
+        decoration: TextDecoration.lineThrough,
+        decorationColor: colors.mutedForeground,
+      ),
+      inlineCode: InlineCodeStyle(
+        style: inlineCodeStyle,
+        backgroundColor: colors.muted,
+        radius: const Radius.circular(3),
+      ),
+      link: base.copyWith(
+        color: colors.foreground,
+        decoration: TextDecoration.underline,
+        decorationColor: colors.mutedForeground,
+        decorationThickness: 1.2,
+        fontWeight: FontWeight.w500,
+      ),
+      lists: DefaultListBlockStyle(
+        base,
+        horizontal,
+        const VerticalSpacing(6, 0),
+        const VerticalSpacing(0, 6),
+        null,
+        null,
+      ),
+      quote: DefaultTextBlockStyle(
+        base.copyWith(
+          color: colors.mutedForeground,
+          fontStyle: FontStyle.italic,
+        ),
+        horizontal,
+        const VerticalSpacing(6, 0),
+        const VerticalSpacing(6, 2),
+        BoxDecoration(
+          border: Border(left: BorderSide(color: colors.border, width: 2)),
+        ),
+      ),
+      placeHolder: DefaultTextBlockStyle(
+        base.copyWith(color: colors.mutedForeground),
+        horizontal,
+        zero,
+        zero,
+        null,
+      ),
+    ).merge(DefaultStyles.getInstance(context));
   }
 
   Widget _buildAttachments(BuildContext context) {
@@ -743,9 +883,10 @@ class _NoteComposerState extends State<NoteComposer> {
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: MarkdownFormattingToolbar(
-                  controller: _textController,
+                  controller: _editorController,
                   enabled: !_submitting,
                   onAction: () => _focusNode.requestFocus(),
+                  onLink: () => unawaited(_editLink()),
                 ),
               ),
             ),
@@ -892,15 +1033,15 @@ class _AttachmentThumbnailState extends State<_AttachmentThumbnail> {
                         width: 22,
                         height: 22,
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(
-                            alpha: _hovered ? 0.66 : 0.45,
-                          ),
+                          color: _hovered
+                              ? context.imageActionBackgroundHover
+                              : context.imageActionBackground,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           LucideIcons.x,
                           size: 13,
-                          color: Colors.white,
+                          color: context.imageActionForeground,
                         ),
                       ),
                     ),

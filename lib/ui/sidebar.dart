@@ -2,6 +2,11 @@ import 'package:shadcn_flutter/shadcn_flutter.dart';
 
 import '../state/notes_controller.dart';
 import '../theme/app_theme.dart';
+import 'dialogs/about_dialog.dart';
+import 'dialogs/settings_dialog.dart';
+import 'sidebar/month_calendar.dart';
+import 'sidebar/sidebar_heatmap.dart';
+import 'sidebar/sidebar_stats.dart';
 import 'widgets/chrome_icon_button.dart';
 
 class Sidebar extends StatelessWidget {
@@ -12,6 +17,7 @@ class Sidebar extends StatelessWidget {
     required this.onSelectAll,
     required this.onSelectTag,
     this.drawerMode = false,
+    this.onSelectDay,
   });
 
   final NotesController controller;
@@ -19,12 +25,17 @@ class Sidebar extends StatelessWidget {
   final VoidCallback onSelectAll;
   final ValueChanged<String> onSelectTag;
   final bool drawerMode;
+  final ValueChanged<DateTime>? onSelectDay;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final counts = controller.tagNoteCounts;
+    final appearance = AppAppearanceScope.maybeOf(context);
+    final calendarMode =
+        appearance?.calendarMode ?? CalendarDisplayMode.calendar;
+    final showDataPanel = appearance?.showDataPanel ?? true;
 
     return ColoredBox(
       key: ValueKey(drawerMode ? 'sidebar-drawer-surface' : 'sidebar-surface'),
@@ -67,69 +78,116 @@ class Sidebar extends StatelessWidget {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(10, 12, 10, 16),
+              padding: const EdgeInsets.only(top: 12, bottom: 16),
               children: [
-                const _SectionLabel(label: '笔记'),
-                const SizedBox(height: 4),
-                _NavItem(
-                  label: '全部笔记',
-                  count: controller.notes.length,
-                  icon: LucideIcons.notebookText,
-                  selected: controller.selectedTagId == null,
-                  onTap: onSelectAll,
-                ),
-                const SizedBox(height: 20),
-                _SectionLabel(label: '标签', count: controller.tags.length),
-                const SizedBox(height: 4),
-                if (controller.tags.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
-                    child: Text('输入 # 可创建标签').small().muted(),
-                  )
-                else
-                  ...controller.tags.map(
-                    (tag) => Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: _NavItem(
-                        label: tag.name,
-                        count: counts[tag.id] ?? 0,
-                        icon: LucideIcons.hash,
-                        selected: controller.selectedTagId == tag.id,
-                        onTap: () => onSelectTag(tag.id),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (showDataPanel) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: SidebarStats(controller: controller),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (calendarMode != CalendarDisplayMode.off) ...[
+                        if (calendarMode == CalendarDisplayMode.heatmap)
+                          SidebarHeatmap(
+                            key: const ValueKey('sidebar-heatmap'),
+                            controller: controller,
+                            onSelectDay: onSelectDay ?? controller.toggleDay,
+                          )
+                        else
+                          SidebarMonthCalendar(
+                            controller: controller,
+                            onSelectDay: onSelectDay ?? controller.toggleDay,
+                          ),
+                        const SizedBox(height: 16),
+                      ],
+                      const _SectionLabel(label: '笔记'),
+                      const SizedBox(height: 4),
+                      _NavItem(
+                        label: '全部笔记',
+                        count: controller.notes.length,
+                        icon: LucideIcons.notebookText,
+                        selected: !controller.hasActiveFilter,
+                        onTap: onSelectAll,
                       ),
-                    ),
+                      const SizedBox(height: 20),
+                      _SectionLabel(label: '标签', count: controller.tags.length),
+                      const SizedBox(height: 4),
+                      if (controller.tags.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                          child: Text('输入 # 可创建标签').small().muted(),
+                        )
+                      else
+                        ...controller.tags.map(
+                          (tag) => Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: _NavItem(
+                              label: tag.name,
+                              count: counts[tag.id] ?? 0,
+                              icon: LucideIcons.hash,
+                              selected: controller.selectedTagId == tag.id,
+                              onTap: () => onSelectTag(tag.id),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
+                ),
               ],
             ),
           ),
-          const Divider(height: 1),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-            child: Row(
-              children: [
-                Icon(
-                  controller.storageError == null
-                      ? LucideIcons.hardDrive
-                      : LucideIcons.circleAlert,
-                  size: 14,
-                  color: controller.storageError == null
-                      ? colors.mutedForeground
-                      : colors.destructive,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    controller.storageError == null ? '保存在本机' : '保存异常',
-                  ).small().muted(),
-                ),
-                Text('${controller.notes.length} 条').xSmall().muted(),
-              ],
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
+            child: Builder(
+              builder: (buttonContext) => _NavItem(
+                key: const ValueKey('sidebar-more-button'),
+                label: '更多',
+                icon: LucideIcons.ellipsis,
+                selected: false,
+                onTap: () => _showMoreMenu(buttonContext),
+              ),
             ),
           ),
         ],
       ),
     );
   }
+}
+
+void _showMoreMenu(BuildContext anchorContext) {
+  showDropdown<void>(
+    context: anchorContext,
+    alignment: Alignment.bottomLeft,
+    anchorAlignment: Alignment.topLeft,
+    offset: const Offset(0, -6),
+    widthConstraint: PopoverConstraint.anchorMinSize,
+    builder: (_) {
+      return DropdownMenu(
+        key: const ValueKey('sidebar-more-menu'),
+        children: [
+          MenuButton(
+            key: const ValueKey('more-menu-settings'),
+            leading: const Icon(LucideIcons.settings, size: 16),
+            onPressed: (_) => showSettingsDialog(anchorContext),
+            child: const Text('设置'),
+          ),
+          MenuButton(
+            key: const ValueKey('more-menu-about'),
+            leading: const Icon(LucideIcons.info, size: 16),
+            onPressed: (_) => showAboutDialog(anchorContext),
+            child: const Text('关于'),
+          ),
+        ],
+      );
+    },
+  );
 }
 
 class _SectionLabel extends StatelessWidget {
@@ -155,6 +213,7 @@ class _SectionLabel extends StatelessWidget {
 
 class _NavItem extends StatefulWidget {
   const _NavItem({
+    super.key,
     required this.label,
     required this.icon,
     required this.selected,

@@ -34,6 +34,7 @@ class NoteTimeline extends StatelessWidget {
     if (notes.isEmpty) {
       return _EmptyTimeline(
         selectedTag: controller.selectedTag,
+        selectedDay: controller.selectedDay,
         onClearFilter: onClearFilter,
       );
     }
@@ -121,15 +122,31 @@ class _DayHeader extends StatelessWidget {
 class _EmptyTimeline extends StatelessWidget {
   const _EmptyTimeline({
     required this.selectedTag,
+    required this.selectedDay,
     required this.onClearFilter,
   });
 
   final NoteTag? selectedTag;
+  final DateTime? selectedDay;
   final VoidCallback onClearFilter;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final selectedTag = this.selectedTag;
+    final selectedDay = this.selectedDay;
+    final String title;
+    final String hint;
+    if (selectedDay == null) {
+      title = selectedTag == null ? '还没有笔记' : '这个标签下还没有笔记';
+      hint = selectedTag == null ? '写下第一条想法，它会即时保存在本地。' : '换一个标签看看，或回到全部笔记。';
+    } else if (selectedTag == null) {
+      title = '这一天还没有笔记';
+      hint = '换一天看看，或回到全部笔记。';
+    } else {
+      title = '这一天没有该标签的笔记';
+      hint = '换一天或换一个标签看看，或回到全部笔记。';
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         return SingleChildScrollView(
@@ -143,23 +160,20 @@ class _EmptyTimeline extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    selectedTag == null
-                        ? LucideIcons.notebookPen
-                        : LucideIcons.hash,
+                    selectedTag != null
+                        ? LucideIcons.hash
+                        : selectedDay != null
+                        ? LucideIcons.calendarDays
+                        : LucideIcons.notebookPen,
                     size: 28,
                     color: colors.mutedForeground,
                   ),
                   const SizedBox(height: 14),
-                  Text(selectedTag == null ? '还没有笔记' : '这个标签下还没有笔记').h4(),
+                  Text(title).h4(),
                   const SizedBox(height: 4),
-                  Text(
-                    selectedTag == null
-                        ? '写下第一条想法，它会即时保存在本地。'
-                        : '换一个标签看看，或回到全部笔记。',
-                    textAlign: TextAlign.center,
-                  ).small().muted(),
+                  Text(hint, textAlign: TextAlign.center).small().muted(),
                   const SizedBox(height: 16),
-                  if (selectedTag != null)
+                  if (selectedTag != null || selectedDay != null)
                     OutlineButton(
                       onPressed: onClearFilter,
                       child: const Text('查看全部笔记'),

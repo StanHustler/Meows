@@ -56,3 +56,10 @@ String formatFullTime(DateTime time) {
   return '${local.year}年${local.month}月${local.day}日 '
       '${_twoDigits(local.hour)}:${_twoDigits(local.minute)}';
 }
+
+/// Title shown when the timeline is filtered to a single calendar day.
+String formatFilterDay(DateTime day, {DateTime? now}) {
+  final localNow = now ?? DateTime.now();
+  final label = '${day.month}月${day.day}日';
+  return day.year == localNow.year ? label : '${day.year}年$label';
+}

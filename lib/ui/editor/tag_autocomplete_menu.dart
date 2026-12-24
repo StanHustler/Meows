@@ -53,7 +53,7 @@ class TagAutocompleteMenu extends StatelessWidget {
         border: Border.all(color: colors.border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.10),
+            color: context.popupShadowColor,
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),

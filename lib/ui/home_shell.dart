@@ -1,14 +1,18 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
 
 import '../data/local_store.dart';
 import '../models/note.dart';
 import '../state/notes_controller.dart';
 import '../theme/app_theme.dart';
+import '../utils/date_format.dart';
 import '../ui/composer/note_composer.dart';
 import '../ui/dialogs/delete_note_dialog.dart';
 import '../ui/dialogs/edit_note_dialog.dart';
+import '../ui/dialogs/settings_dialog.dart';
 import '../ui/sidebar.dart';
 import '../ui/timeline/note_timeline.dart';
 import '../ui/widgets/app_feedback.dart';
@@ -40,6 +44,12 @@ class _HomeShellState extends State<HomeShell> {
   bool get _isCompact => MediaQuery.sizeOf(context).width < _sidebarBreakpoint;
 
   @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleShortcutKey);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_isCompact && _mobileNavOpen) {
@@ -60,8 +70,44 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleShortcutKey);
     _timelineScroll.dispose();
     super.dispose();
+  }
+
+  /// Global shortcuts for the app chrome:
+  /// Alt+E toggles the sidebar and Alt+, opens settings.
+  bool _handleShortcutKey(KeyEvent event) {
+    if (event is! KeyDownEvent) {
+      return false;
+    }
+    // Leave modal surfaces (dialogs, overlays) alone.
+    if (ModalRoute.of(context)?.isCurrent == false) {
+      return false;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (!keyboard.isAltPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isShiftPressed) {
+      return false;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyE) {
+      _toggleSidebar();
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.comma) {
+      unawaited(showSettingsDialog(context));
+      return true;
+    }
+    return false;
+  }
+
+  void _toggleSidebar() {
+    if (_isCompact) {
+      setState(() => _mobileNavOpen = !_mobileNavOpen);
+    } else {
+      setState(() => _sidebarCollapsed = !_sidebarCollapsed);
+    }
   }
 
   void _scrollTimelineToTop() {
@@ -86,6 +132,12 @@ class _HomeShellState extends State<HomeShell> {
 
   void _selectTag(String tagId) {
     controller.selectTag(tagId);
+    _closeMobileNavigation();
+    _scrollTimelineToTop();
+  }
+
+  void _selectDay(DateTime day) {
+    controller.toggleDay(day);
     _closeMobileNavigation();
     _scrollTimelineToTop();
   }
@@ -195,6 +247,7 @@ class _HomeShellState extends State<HomeShell> {
                                     setState(() => _sidebarCollapsed = true),
                                 onSelectAll: _selectAllNotes,
                                 onSelectTag: _selectTag,
+                                onSelectDay: _selectDay,
                               ),
                             ),
                           ),
@@ -237,9 +290,7 @@ class _HomeShellState extends State<HomeShell> {
                               ],
                               Flexible(
                                 child: Text(
-                                  selectedTag == null
-                                      ? '全部笔记'
-                                      : '# ${selectedTag.name}',
+                                  _buildTitle(selectedTag?.name),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ).base().semiBold(),
@@ -253,7 +304,7 @@ class _HomeShellState extends State<HomeShell> {
                             ],
                           ),
                           trailing: [
-                            if (controller.selectedTagId != null)
+                            if (controller.hasActiveFilter)
                               compact
                                   ? Tooltip(
                                       tooltip: (context) =>
@@ -288,7 +339,7 @@ class _HomeShellState extends State<HomeShell> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _closeMobileNavigation,
-                child: ColoredBox(color: Colors.black.withValues(alpha: 0.4)),
+                child: ColoredBox(color: context.scrimColor),
               ),
             ),
             Positioned(
@@ -300,7 +351,7 @@ class _HomeShellState extends State<HomeShell> {
                 decoration: BoxDecoration(
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.14),
+                      color: context.drawerShadowColor,
                       blurRadius: 24,
                       offset: const Offset(4, 0),
                     ),
@@ -312,6 +363,7 @@ class _HomeShellState extends State<HomeShell> {
                   onCollapse: _closeMobileNavigation,
                   onSelectAll: _selectAllNotes,
                   onSelectTag: _selectTag,
+                  onSelectDay: _selectDay,
                 ),
               ),
             ),
@@ -326,6 +378,15 @@ class _HomeShellState extends State<HomeShell> {
       : width < 900
       ? 22.0
       : 28.0;
+
+  String _buildTitle(String? selectedTagName) {
+    final day = controller.selectedDay;
+    final parts = <String>[
+      if (selectedTagName != null) '# $selectedTagName',
+      if (day != null) formatFilterDay(day),
+    ];
+    return parts.isEmpty ? '全部笔记' : parts.join(' · ');
+  }
 
   /// Horizontal inset of the content column, including the blank space added
   /// by centering content narrower than the page.

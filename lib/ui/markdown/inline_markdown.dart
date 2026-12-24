@@ -26,7 +26,6 @@ List<InlineSpan> buildInlineSpans(
   final codeStyle =
       inlineCodeStyle ??
       baseStyle.copyWith(
-        fontFamily: 'monospace',
         backgroundColor: colors.muted,
         color: colors.foreground,
         fontSize: (baseStyle.fontSize ?? 16) - 1,

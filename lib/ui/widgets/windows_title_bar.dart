@@ -5,6 +5,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart';
 import 'package:window_manager/window_manager.dart' as wm;
 
 import '../dialogs/about_dialog.dart';
+import '../dialogs/settings_dialog.dart';
 import '../../theme/app_theme.dart';
 
 const double kWindowsTitleBarHeight = 38;
@@ -148,6 +149,18 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> {
                 child: Menubar(
                   border: false,
                   children: [
+                    MenuButton(
+                      key: const ValueKey('titlebar-app-menu'),
+                      subMenu: [
+                        MenuButton(
+                          key: const ValueKey('titlebar-app-settings'),
+                          leading: const Icon(LucideIcons.settings),
+                          onPressed: (_) => showSettingsDialog(context),
+                          child: const Text('设置'),
+                        ),
+                      ],
+                      child: const Text('应用'),
+                    ),
                     MenuButton(
                       onPressed: (_) => showAboutDialog(context),
                       child: const Text('关于'),

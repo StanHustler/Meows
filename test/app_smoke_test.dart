@@ -10,6 +10,8 @@ import 'package:meows/state/notes_controller.dart';
 import 'package:meows/ui/editor/tag_autocomplete_menu.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
 
+import 'wysiwyg_test_helpers.dart';
+
 void main() {
   late Directory tempDir;
   late LocalStore store;
@@ -60,10 +62,7 @@ void main() {
     await pumpUi(tester);
 
     expect(
-      Theme.of(tester.element(find.byType(TextArea)))
-          .typography
-          .sans
-          .fontFamily,
+      Theme.of(tester.element(richEditorFinder())).typography.sans.fontFamily,
       'MiSans',
     );
     expect(find.text('全部笔记'), findsWidgets);
@@ -73,8 +72,7 @@ void main() {
     expect(sendButton, findsOneWidget);
     expect(tester.widget<PrimaryButton>(sendButton).onPressed, isNull);
 
-    await tester.enterText(find.byType(TextArea), '第一条想法');
-    await tester.pump();
+    await enterRichMarkdown(tester, '第一条想法');
     expect(tester.widget<PrimaryButton>(sendButton).onPressed, isNotNull);
 
     await tester.tap(sendButton);
@@ -84,7 +82,7 @@ void main() {
     expect(controller.notes, hasLength(1));
     expect(controller.notes.single.content, '第一条想法');
     expect(find.text('还没有笔记'), findsNothing);
-    expect(tester.widget<TextArea>(find.byType(TextArea)).controller!.text, '');
+    expect(plainTextOf(tester).trim(), isEmpty);
   });
 
   group('tag autocomplete', () {
@@ -99,8 +97,7 @@ void main() {
       await tester.pumpWidget(MeowsApp(controller: controller));
       await pumpUi(tester);
 
-      await tester.enterText(find.byType(TextArea), '新想法 #灵');
-      await tester.pump();
+      await enterRichMarkdown(tester, '新想法 #灵');
       await tester.pump();
 
       expect(find.byType(TagAutocompleteMenu), findsOneWidget);
@@ -109,8 +106,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
 
-      final field = tester.widget<TextArea>(find.byType(TextArea));
-      expect(field.controller!.text, contains('#灵感'));
+      expect(plainTextOf(tester), contains('#灵感'));
       expect(find.byType(TagAutocompleteMenu), findsNothing);
 
       await tester.tap(find.widgetWithText(PrimaryButton, '发送'));
