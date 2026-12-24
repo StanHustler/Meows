@@ -1,4 +1,5 @@
 // ignore_for_file: experimental_member_use
+// ignore_for_file: deprecated_member_use
 
 import 'dart:async';
 import 'dart:io';
@@ -17,6 +18,7 @@ import '../../data/local_store.dart';
 import '../../models/note.dart';
 import '../../models/note_attachment.dart';
 import '../../state/notes_controller.dart';
+import '../../state/shortcut_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/tag_parser.dart';
 import '../dialogs/image_preview_dialog.dart';
@@ -97,6 +99,7 @@ class _NoteComposerState extends State<NoteComposer> {
   double _editorWidth = 0;
   double _popupLeft = 0;
   double _popupTop = 0;
+  ShortcutController? _shortcuts;
 
   bool get _isEditing => widget.initialNote != null;
   String get _plainText => _editorController.document.toPlainText();
@@ -131,6 +134,12 @@ class _NoteComposerState extends State<NoteComposer> {
         }
       });
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _shortcuts = ShortcutScope.maybeOf(context);
   }
 
   @override
@@ -354,45 +363,39 @@ class _NoteComposerState extends State<NoteComposer> {
     if (event is KeyUpEvent) {
       return null;
     }
-    final keyboard = HardwareKeyboard.instance;
-    final primary = keyboard.isControlPressed || keyboard.isMetaPressed;
     final key = event.logicalKey;
-
-    if (event is KeyDownEvent && primary) {
-      if (key == LogicalKeyboardKey.enter ||
-          key == LogicalKeyboardKey.numpadEnter) {
-        unawaited(_submit());
-        return KeyEventResult.handled;
-      }
-      if (keyboard.isShiftPressed && key == LogicalKeyboardKey.keyX) {
-        _applyFormatting(
-          () => RichMarkdownFormatting.strikethrough(_editorController),
-        );
-        return KeyEventResult.handled;
-      }
-      if (!keyboard.isShiftPressed) {
-        if (key == LogicalKeyboardKey.keyB) {
+    final action = _shortcuts?.actionFor(event);
+    if (event is KeyDownEvent && action != null) {
+      switch (action) {
+        case ShortcutAction.sendNote:
+          unawaited(_submit());
+          return KeyEventResult.handled;
+        case ShortcutAction.bold:
           _applyFormatting(
             () => RichMarkdownFormatting.bold(_editorController),
           );
           return KeyEventResult.handled;
-        }
-        if (key == LogicalKeyboardKey.keyI) {
+        case ShortcutAction.italic:
           _applyFormatting(
             () => RichMarkdownFormatting.italic(_editorController),
           );
           return KeyEventResult.handled;
-        }
-        if (key == LogicalKeyboardKey.keyK) {
+        case ShortcutAction.link:
           unawaited(_editLink());
           return KeyEventResult.handled;
-        }
-        if (key == LogicalKeyboardKey.backquote) {
+        case ShortcutAction.inlineCode:
           _applyFormatting(
             () => RichMarkdownFormatting.inlineCode(_editorController),
           );
           return KeyEventResult.handled;
-        }
+        case ShortcutAction.strikethrough:
+          _applyFormatting(
+            () => RichMarkdownFormatting.strikethrough(_editorController),
+          );
+          return KeyEventResult.handled;
+        case ShortcutAction.toggleSidebar:
+        case ShortcutAction.openSettings:
+          break;
       }
     }
 

@@ -3,6 +3,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart';
 import 'app.dart';
 import 'data/local_store.dart';
 import 'state/notes_controller.dart';
+import 'state/shortcut_controller.dart';
 import 'theme/app_theme.dart';
 import 'ui/widgets/windows_title_bar.dart';
 
@@ -17,7 +18,17 @@ Future<void> main() async {
       store: AppThemeStore(store.root),
     );
     await themeController.load();
-    runApp(MeowsApp(controller: controller, themeController: themeController));
+    final shortcutController = ShortcutController(
+      store: ShortcutStore(store.root),
+    );
+    await shortcutController.load();
+    runApp(
+      MeowsApp(
+        controller: controller,
+        themeController: themeController,
+        shortcutController: shortcutController,
+      ),
+    );
   } catch (error) {
     runApp(_StartupErrorApp(message: error.toString()));
   }

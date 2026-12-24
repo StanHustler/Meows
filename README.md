@@ -20,12 +20,16 @@
 
 | 操作 | 快捷键 |
 | --- | --- |
+| 切换侧边栏 | `Alt + E` |
+| 打开设置 | `Alt + ,` |
 | 发送笔记 | `Ctrl + Enter` / `Cmd + Enter` |
 | 粗体 | `Ctrl + B` |
 | 斜体 | `Ctrl + I` |
 | 删除线 | `Ctrl + Shift + X` |
 | 行内代码 | `` Ctrl + ` `` |
 | 插入链接 | `Ctrl + K` |
+
+界面控制与笔记输入的快捷键可在「设置 → 快捷键」中点击重新录制，或恢复默认。
 
 ## 运行
 
@@ -55,6 +59,7 @@ lib/
   data/local_store.dart    JSON / 图片持久化
   models/                  Note、NoteTag、NoteAttachment
   state/notes_controller.dart
+  state/shortcut_controller.dart  可自定义快捷键的绑定与持久化
   theme/app_theme.dart
   ui/
     composer/              编辑器与附件输入

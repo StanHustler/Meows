@@ -47,7 +47,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0)) {
-    ::TranslateMessage(&msg);
+    // TranslateMessage turns Alt+<key> into WM_SYSCHAR, which the engine
+    // forwards to DefWindowProc, and Windows answers with a "ding" whenever
+    // no menu mnemonic matches. The app binds Alt combinations as shortcuts,
+    // so leave them untranslated: the engine still receives the key down and
+    // key up events (the same path used by Ctrl shortcuts). Alt+Space stays
+    // translated so the system menu keeps working.
+    if (msg.message != WM_SYSKEYDOWN || msg.wParam == VK_SPACE) {
+      ::TranslateMessage(&msg);
+    }
     ::DispatchMessage(&msg);
   }
 

@@ -62,6 +62,17 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    // The engine forwards WM_SYSCHAR to DefWindowProc, which plays the Windows
+    // "ding" when an Alt+<key> combination does not match a system menu
+    // mnemonic. Shortcuts are handled in Dart, so swallow the character while
+    // keeping Alt+Space for the system menu.
+    case WM_SYSDEADCHAR:
+      return 0;
+    case WM_SYSCHAR:
+      if (wparam != static_cast<WPARAM>(L' ')) {
+        return 0;
+      }
+      break;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

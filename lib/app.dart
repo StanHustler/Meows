@@ -3,18 +3,28 @@ import 'package:flutter_quill/flutter_quill.dart'
 import 'package:shadcn_flutter/shadcn_flutter.dart';
 
 import 'state/notes_controller.dart';
+import 'state/shortcut_controller.dart';
 import 'theme/app_theme.dart';
 import 'ui/home_shell.dart';
 import 'ui/widgets/windows_title_bar.dart';
 
 class MeowsApp extends StatefulWidget {
-  const MeowsApp({super.key, required this.controller, this.themeController});
+  const MeowsApp({
+    super.key,
+    required this.controller,
+    this.themeController,
+    this.shortcutController,
+  });
 
   final NotesController controller;
 
   /// Optional appearance controller. When omitted the app owns a default
   /// in-memory controller, which is convenient for tests.
   final AppThemeController? themeController;
+
+  /// Optional shortcuts controller. When omitted the app owns a default
+  /// in-memory controller, which is convenient for tests.
+  final ShortcutController? shortcutController;
 
   @override
   State<MeowsApp> createState() => _MeowsAppState();
@@ -23,11 +33,16 @@ class MeowsApp extends StatefulWidget {
 class _MeowsAppState extends State<MeowsApp> {
   late final AppThemeController _themeController =
       widget.themeController ?? AppThemeController();
+  late final ShortcutController _shortcutController =
+      widget.shortcutController ?? ShortcutController();
 
   @override
   void dispose() {
     if (widget.themeController == null) {
       _themeController.dispose();
+    }
+    if (widget.shortcutController == null) {
+      _shortcutController.dispose();
     }
     super.dispose();
   }
@@ -49,13 +64,16 @@ class _MeowsAppState extends State<MeowsApp> {
           home: AppThemeScope(
             child: AppAppearanceScope(
               controller: _themeController,
-              child: ListenableBuilder(
-                listenable: widget.controller,
-                builder: (context, child) {
-                  return AppWindowFrame(
-                    child: HomeShell(controller: widget.controller),
-                  );
-                },
+              child: ShortcutScope(
+                controller: _shortcutController,
+                child: ListenableBuilder(
+                  listenable: widget.controller,
+                  builder: (context, child) {
+                    return AppWindowFrame(
+                      child: HomeShell(controller: widget.controller),
+                    );
+                  },
+                ),
               ),
             ),
           ),

@@ -1,16 +1,21 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
 
+import '../../state/shortcut_controller.dart';
 import '../../theme/app_theme.dart';
 
 Future<void> showSettingsDialog(BuildContext context) async {
   final appearance = AppAppearanceScope.maybeOf(context);
+  final shortcuts = ShortcutScope.maybeOf(context);
   await showOverlay<void>(
     context,
     const DialogConfiguration(),
-    builder: (dialogContext) =>
-        AppThemeScope(child: SettingsDialog(appearance: appearance)),
+    builder: (dialogContext) => AppThemeScope(
+      child: SettingsDialog(appearance: appearance, shortcuts: shortcuts),
+    ),
   ).future;
 }
 
@@ -19,9 +24,10 @@ enum _SettingsSection { appearance, shortcuts }
 /// The settings surface: a navigation column on the left and the selected
 /// section on the right.
 class SettingsDialog extends StatefulWidget {
-  const SettingsDialog({super.key, this.appearance});
+  const SettingsDialog({super.key, this.appearance, this.shortcuts});
 
   final AppThemeController? appearance;
+  final ShortcutController? shortcuts;
 
   @override
   State<SettingsDialog> createState() => _SettingsDialogState();
@@ -68,6 +74,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     child: _SettingsPane(
                       section: _section,
                       appearance: widget.appearance,
+                      shortcuts: widget.shortcuts,
                       onClose: () => closeOverlay(context),
                     ),
                   ),
@@ -209,11 +216,13 @@ class _SettingsPane extends StatelessWidget {
     required this.section,
     required this.onClose,
     this.appearance,
+    this.shortcuts,
   });
 
   final _SettingsSection section;
   final VoidCallback onClose;
   final AppThemeController? appearance;
+  final ShortcutController? shortcuts;
 
   @override
   Widget build(BuildContext context) {
@@ -263,7 +272,7 @@ class _SettingsPane extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
               child: isAppearance
                   ? _AppearancePane(appearance: appearance)
-                  : const _ShortcutsPane(),
+                  : _ShortcutsPane(shortcuts: shortcuts),
             ),
           ),
         ),
@@ -602,32 +611,31 @@ class _SettingTextChoiceState extends State<_SettingTextChoice> {
 }
 
 class _ShortcutsPane extends StatelessWidget {
-  const _ShortcutsPane();
+  const _ShortcutsPane({this.shortcuts});
+
+  final ShortcutController? shortcuts;
 
   @override
   Widget build(BuildContext context) {
+    final controller = shortcuts;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _ShortcutGroup(
-          title: '界面控制',
-          rows: [
-            _ShortcutRow(label: '切换侧边栏', keys: ['Alt', 'E']),
-            _ShortcutRow(label: '打开设置', keys: ['Alt', ',']),
-          ],
-        ),
-        const SizedBox(height: 20),
-        const _ShortcutGroup(
-          title: '笔记输入',
-          rows: [
-            _ShortcutRow(label: '发送笔记', keys: ['Ctrl', 'Enter']),
-            _ShortcutRow(label: '加粗', keys: ['Ctrl', 'B']),
-            _ShortcutRow(label: '斜体', keys: ['Ctrl', 'I']),
-            _ShortcutRow(label: '链接', keys: ['Ctrl', 'K']),
-            _ShortcutRow(label: '行内代码', keys: ['Ctrl', '`']),
-            _ShortcutRow(label: '删除线', keys: ['Ctrl', 'Shift', 'X']),
-          ],
-        ),
+        for (var i = 0; i < ShortcutGroup.values.length; i++) ...[
+          if (i > 0) const SizedBox(height: 20),
+          _ShortcutGroup(
+            title: ShortcutGroup.values[i].label,
+            rows: [
+              for (final action in ShortcutAction.values)
+                if (action.group == ShortcutGroup.values[i])
+                  _ShortcutBindingRow(
+                    key: ValueKey('shortcut-row-${action.name}'),
+                    action: action,
+                    controller: controller,
+                  ),
+            ],
+          ),
+        ],
         const SizedBox(height: 20),
         const _ShortcutGroup(
           title: '标签补全',
@@ -637,7 +645,187 @@ class _ShortcutsPane extends StatelessWidget {
             _ShortcutRow(label: '关闭标签建议', keys: ['Esc']),
           ],
         ),
+        if (controller != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            '点击快捷键可重新录制，按 Esc 取消；需包含修饰键，F1–F12 除外。',
+            style: context.subtitleStyle,
+          ),
+        ],
       ],
+    );
+  }
+}
+
+final Set<LogicalKeyboardKey> _modifierKeys = {
+  LogicalKeyboardKey.control,
+  LogicalKeyboardKey.controlLeft,
+  LogicalKeyboardKey.controlRight,
+  LogicalKeyboardKey.alt,
+  LogicalKeyboardKey.altLeft,
+  LogicalKeyboardKey.altRight,
+  LogicalKeyboardKey.shift,
+  LogicalKeyboardKey.shiftLeft,
+  LogicalKeyboardKey.shiftRight,
+  LogicalKeyboardKey.meta,
+  LogicalKeyboardKey.metaLeft,
+  LogicalKeyboardKey.metaRight,
+};
+
+/// A configurable shortcut row. Tapping it starts recording a new chord.
+class _ShortcutBindingRow extends StatefulWidget {
+  const _ShortcutBindingRow({
+    super.key,
+    required this.action,
+    required this.controller,
+  });
+
+  final ShortcutAction action;
+  final ShortcutController? controller;
+
+  @override
+  State<_ShortcutBindingRow> createState() => _ShortcutBindingRowState();
+}
+
+class _ShortcutBindingRowState extends State<_ShortcutBindingRow> {
+  bool _recording = false;
+  String? _message;
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleRecordingKey);
+    super.dispose();
+  }
+
+  void _startRecording() {
+    if (widget.controller == null || _recording) {
+      return;
+    }
+    setState(() {
+      _recording = true;
+      _message = null;
+    });
+    HardwareKeyboard.instance.addHandler(_handleRecordingKey);
+  }
+
+  void _stopRecording() {
+    if (!_recording) {
+      return;
+    }
+    HardwareKeyboard.instance.removeHandler(_handleRecordingKey);
+    if (!mounted) {
+      _recording = false;
+      return;
+    }
+    setState(() {
+      _recording = false;
+      _message = null;
+    });
+  }
+
+  bool _handleRecordingKey(KeyEvent event) {
+    final controller = widget.controller;
+    if (controller == null || !_recording) {
+      return false;
+    }
+    if (event is! KeyDownEvent) {
+      return true;
+    }
+    final key = event.logicalKey;
+    if (_modifierKeys.contains(key)) {
+      return true;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    final chord = ShortcutChord(
+      key: key,
+      control: keyboard.isControlPressed,
+      alt: keyboard.isAltPressed,
+      shift: keyboard.isShiftPressed,
+      meta: keyboard.isMetaPressed,
+    );
+    if (key == LogicalKeyboardKey.escape && !chord.hasModifier) {
+      _stopRecording();
+      return true;
+    }
+    if (!chord.isBindable) {
+      setState(() => _message = '需同时按下 Ctrl、Alt、Shift 或 Win');
+      return true;
+    }
+    final conflict = controller.conflictFor(chord, except: widget.action);
+    if (conflict != null) {
+      setState(() => _message = '与「${conflict.label}」冲突');
+      return true;
+    }
+    unawaited(controller.setBinding(widget.action, chord));
+    _stopRecording();
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    if (controller == null) {
+      return _ShortcutRow(
+        label: widget.action.label,
+        keys: widget.action.defaultChord.labels,
+      );
+    }
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
+        final chord = controller.bindingFor(widget.action);
+        final modified = !controller.isDefault(widget.action);
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _recording ? _stopRecording : _startRecording,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.action.label,
+                      style: theme.typography.small.copyWith(
+                        color: colors.foreground,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  if (_recording)
+                    Text(
+                      _message ?? '按下新的快捷键…',
+                      style: theme.typography.xSmall.copyWith(
+                        color: _message == null
+                            ? colors.mutedForeground
+                            : colors.destructive,
+                      ),
+                    )
+                  else
+                    _ChordKeycaps(labels: chord.labels),
+                  if (modified && !_recording) ...[
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      tooltip: (context) =>
+                          const TooltipContainer(child: Text('恢复默认')),
+                      child: IconButton.ghost(
+                        key: ValueKey('shortcut-reset-${widget.action.name}'),
+                        icon: const Icon(LucideIcons.rotateCcw, size: 13),
+                        onPressed: () =>
+                            unawaited(controller.resetBinding(widget.action)),
+                        size: ButtonSize.small,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -699,24 +887,38 @@ class _ShortcutRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Wrap(
-            spacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (var i = 0; i < keys.length; i++) ...[
-                if (i > 0)
-                  Text(
-                    '+',
-                    style: theme.typography.xSmall.copyWith(
-                      color: colors.mutedForeground,
-                    ),
-                  ),
-                _Keycap(label: keys[i]),
-              ],
-            ],
-          ),
+          _ChordKeycaps(labels: keys),
         ],
       ),
+    );
+  }
+}
+
+class _ChordKeycaps extends StatelessWidget {
+  const _ChordKeycaps({required this.labels});
+
+  final List<String> labels;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Wrap(
+      spacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (var i = 0; i < labels.length; i++) ...[
+          if (i > 0)
+            Text(
+              '+',
+              style: theme.typography.xSmall.copyWith(
+                color: colors.mutedForeground,
+              ),
+            ),
+          _Keycap(label: labels[i]),
+        ],
+      ],
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart';
 import '../data/local_store.dart';
 import '../models/note.dart';
 import '../state/notes_controller.dart';
+import '../state/shortcut_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/date_format.dart';
 import '../ui/composer/note_composer.dart';
@@ -38,6 +39,7 @@ class _HomeShellState extends State<HomeShell> {
   bool _sidebarCollapsed = false;
   bool _mobileNavOpen = false;
   bool _warningShown = false;
+  ShortcutController? _shortcuts;
 
   NotesController get controller => widget.controller;
 
@@ -52,6 +54,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _shortcuts = ShortcutScope.maybeOf(context);
     if (!_isCompact && _mobileNavOpen) {
       _mobileNavOpen = false;
     }
@@ -75,8 +78,8 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
-  /// Global shortcuts for the app chrome:
-  /// Alt+E toggles the sidebar and Alt+, opens settings.
+  /// Global shortcuts for the app chrome. Bindings live in [ShortcutScope] so
+  /// they can be changed from the settings dialog.
   bool _handleShortcutKey(KeyEvent event) {
     if (event is! KeyDownEvent) {
       return false;
@@ -85,21 +88,22 @@ class _HomeShellState extends State<HomeShell> {
     if (ModalRoute.of(context)?.isCurrent == false) {
       return false;
     }
-    final keyboard = HardwareKeyboard.instance;
-    if (!keyboard.isAltPressed ||
-        keyboard.isControlPressed ||
-        keyboard.isShiftPressed) {
-      return false;
+    switch (_shortcuts?.actionFor(event)) {
+      case ShortcutAction.toggleSidebar:
+        _toggleSidebar();
+        return true;
+      case ShortcutAction.openSettings:
+        unawaited(showSettingsDialog(context));
+        return true;
+      case null:
+      case ShortcutAction.sendNote:
+      case ShortcutAction.bold:
+      case ShortcutAction.italic:
+      case ShortcutAction.link:
+      case ShortcutAction.inlineCode:
+      case ShortcutAction.strikethrough:
+        return false;
     }
-    if (event.logicalKey == LogicalKeyboardKey.keyE) {
-      _toggleSidebar();
-      return true;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.comma) {
-      unawaited(showSettingsDialog(context));
-      return true;
-    }
-    return false;
   }
 
   void _toggleSidebar() {
