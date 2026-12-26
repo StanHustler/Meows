@@ -21,6 +21,44 @@ void main() {
     expect(theme.typography.inlineCode.fontSize, 14);
   });
 
+  test('every typography style carries the MiSans family', () {
+    final typography = buildAppTypography();
+    final styles = <TextStyle>[
+      typography.sans,
+      typography.mono,
+      typography.xSmall,
+      typography.small,
+      typography.base,
+      typography.large,
+      typography.xLarge,
+      typography.x2Large,
+      typography.x3Large,
+      typography.x4Large,
+      typography.x5Large,
+      typography.x6Large,
+      typography.x7Large,
+      typography.x8Large,
+      typography.x9Large,
+      typography.h1,
+      typography.h2,
+      typography.h3,
+      typography.h4,
+      typography.p,
+      typography.blockQuote,
+      typography.inlineCode,
+      typography.lead,
+      typography.textLarge,
+      typography.textSmall,
+      typography.textMuted,
+    ];
+    for (final style in styles) {
+      expect(style.fontFamily, 'MiSans');
+      expect(style.fontFamilyFallback, contains('Microsoft YaHei UI'));
+    }
+    expect(typography.p.fontSize, 16);
+    expect(typography.p.fontWeight, FontWeight.w400);
+  });
+
   test('light and dark themes use distinct palettes', () {
     final light = buildAppTheme();
     final dark = buildAppTheme(brightness: Brightness.dark);

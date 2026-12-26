@@ -1,3 +1,5 @@
+// ignore_for_file: experimental_member_use
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -135,7 +137,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
 
     expect(find.text('编辑链接'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'https://openai.com');
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'https://openai.com',
+    );
     await tester.tap(find.widgetWithText(PrimaryButton, '确定'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
@@ -166,6 +174,40 @@ void main() {
 
     expect(plainTextOf(tester), contains('#灵感'));
     expect(find.byType(TagAutocompleteMenu), findsNothing);
+  });
+
+  testWidgets('placeholder uses the same text size as note content', (
+    tester,
+  ) async {
+    await openComposer(tester);
+
+    final theme = Theme.of(tester.element(richEditorFinder()));
+    final styles = tester
+        .widget<QuillEditor>(richEditorFinder())
+        .config
+        .customStyles!;
+    final noteFontSize = theme.typography.p.fontSize;
+    expect(styles.paragraph!.style.fontSize, noteFontSize);
+    expect(styles.placeHolder!.style.fontSize, noteFontSize);
+
+    final renderedPlaceholder = tester.widget<RichText>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is RichText && widget.text.toPlainText().contains('记下此刻'),
+      ),
+    );
+    expect(renderedPlaceholder.text.style?.fontSize, noteFontSize);
+  });
+
+  testWidgets('system clipboard paste skips rich HTML conversion', (
+    tester,
+  ) async {
+    await openComposer(tester);
+
+    final editor = richEditorController(tester);
+    final clipboardConfig = editor.config.clipboardConfig;
+    expect(clipboardConfig, isNotNull);
+    expect(clipboardConfig!.enableExternalRichPaste, isFalse);
   });
 }
 

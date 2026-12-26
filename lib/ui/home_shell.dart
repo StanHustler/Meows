@@ -35,6 +35,8 @@ class _HomeShellState extends State<HomeShell> {
   static const double _topBarHeight = 56;
 
   final ScrollController _timelineScroll = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
 
   bool _sidebarCollapsed = false;
   bool _mobileNavOpen = false;
@@ -49,6 +51,7 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleShortcutKey);
+    _searchController.addListener(_handleSearchChanged);
   }
 
   @override
@@ -74,8 +77,15 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleShortcutKey);
+    _searchController.removeListener(_handleSearchChanged);
+    _searchController.dispose();
+    _searchFocus.dispose();
     _timelineScroll.dispose();
     super.dispose();
+  }
+
+  void _handleSearchChanged() {
+    controller.setSearchQuery(_searchController.text);
   }
 
   /// Global shortcuts for the app chrome. Bindings live in [ShortcutScope] so
@@ -143,6 +153,18 @@ class _HomeShellState extends State<HomeShell> {
   void _selectDay(DateTime day) {
     controller.toggleDay(day);
     _closeMobileNavigation();
+    _scrollTimelineToTop();
+  }
+
+  void _clearSearch() {
+    if (_searchController.text.isNotEmpty) {
+      _searchController.clear();
+    }
+    controller.clearSearch();
+  }
+
+  void _clearPanelFilters() {
+    controller.clearFilterPanelFilters();
     _scrollTimelineToTop();
   }
 
@@ -270,6 +292,11 @@ class _HomeShellState extends State<HomeShell> {
                             ),
                             right: inset,
                           );
+                    final searchFieldWidth = constraints.maxWidth < 520
+                        ? 136.0
+                        : constraints.maxWidth < 760
+                        ? 176.0
+                        : 236.0;
                     return Scaffold(
                       headers: [
                         AppBar(
@@ -278,6 +305,7 @@ class _HomeShellState extends State<HomeShell> {
                           padding: topBarPadding,
                           useSafeArea: false,
                           alignment: Alignment.centerLeft,
+                          backgroundColor: context.colors.background,
                           title: Row(
                             mainAxisSize: MainAxisSize.max,
                             children: [
@@ -326,10 +354,61 @@ class _HomeShellState extends State<HomeShell> {
                                       onPressed: _selectAllNotes,
                                       child: const Text('清除筛选'),
                                     ),
-                            _SaveStatus(storageError: controller.storageError),
+                            if (controller.storageError != null)
+                              _SaveStatus(
+                                storageError: controller.storageError!,
+                              ),
+                            SizedBox(
+                              width: searchFieldWidth,
+                              child: TextField(
+                                key: const ValueKey('main-search-field'),
+                                controller: _searchController,
+                                focusNode: _searchFocus,
+                                hintText: '搜索笔记…',
+                                features: [
+                                  const InputLeadingFeature(
+                                    Icon(LucideIcons.search, size: 15),
+                                  ),
+                                  const InputClearFeature(
+                                    visibility:
+                                        InputFeatureVisibility.textNotEmpty,
+                                  ),
+                                  InputTrailingFeature(
+                                    Builder(
+                                      builder: (anchorContext) {
+                                        final active =
+                                            controller.hasFilterPanelFilters;
+                                        final colors = context.colors;
+                                        return Tooltip(
+                                          tooltip: (context) =>
+                                              const TooltipContainer(
+                                                child: Text('筛选'),
+                                              ),
+                                          child: IconButton.ghost(
+                                            key: const ValueKey(
+                                              'main-filter-button',
+                                            ),
+                                            icon: Icon(
+                                              LucideIcons.listFilter,
+                                              size: 15,
+                                              color: active
+                                                  ? colors.primary
+                                                  : colors.mutedForeground,
+                                            ),
+                                            size: ButtonSize.small,
+                                            density: ButtonDensity.iconDense,
+                                            onPressed: () =>
+                                                _showFilterMenu(anchorContext),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
-                        const Divider(height: 1),
                       ],
                       child: _buildContent(context, constraints.maxWidth),
                     );
@@ -392,6 +471,17 @@ class _HomeShellState extends State<HomeShell> {
     return parts.isEmpty ? '全部笔记' : parts.join(' · ');
   }
 
+  void _showFilterMenu(BuildContext anchorContext) {
+    showDropdown<void>(
+      context: anchorContext,
+      alignment: Alignment.topRight,
+      anchorAlignment: Alignment.bottomRight,
+      offset: const Offset(0, 6),
+      widthConstraint: PopoverConstraint.anchorMinSize,
+      builder: (_) => _FilterPanel(controller: controller),
+    );
+  }
+
   /// Horizontal inset of the content column, including the blank space added
   /// by centering content narrower than the page.
   double _contentInsetForWidth(double width) => math.max(
@@ -402,7 +492,7 @@ class _HomeShellState extends State<HomeShell> {
   Widget _buildContent(BuildContext context, double paneWidth) {
     final horizontalPadding = _responsivePaddingForWidth(paneWidth);
     return Padding(
-      padding: EdgeInsets.fromLTRB(horizontalPadding, 18, horizontalPadding, 0),
+      padding: EdgeInsets.fromLTRB(horizontalPadding, 5, horizontalPadding, 0),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
@@ -422,6 +512,8 @@ class _HomeShellState extends State<HomeShell> {
                   onEdit: _editNote,
                   onDelete: _deleteNote,
                   onClearFilter: _selectAllNotes,
+                  onClearSearch: _clearSearch,
+                  onClearPanelFilters: _clearPanelFilters,
                   onTagNameTap: _selectTagByName,
                   onTagTap: _selectTag,
                 ),
@@ -437,19 +529,151 @@ class _HomeShellState extends State<HomeShell> {
 class _SaveStatus extends StatelessWidget {
   const _SaveStatus({required this.storageError});
 
-  final String? storageError;
+  final String storageError;
 
   @override
   Widget build(BuildContext context) {
-    final failed = storageError != null;
-    final badge = failed
-        ? DestructiveBadge(child: const Text('保存异常'))
-        : const OutlineBadge(child: Text('已保存'));
     return Tooltip(
-      tooltip: (context) => TooltipContainer(
-        child: Text(failed ? storageError! : '所有更改都会即时保存到这台设备'),
-      ),
-      child: badge,
+      tooltip: (context) => TooltipContainer(child: Text(storageError)),
+      child: const DestructiveBadge(child: Text('保存异常')),
+    );
+  }
+}
+
+class _FilterPanel extends StatelessWidget {
+  const _FilterPanel({required this.controller});
+
+  final NotesController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        return MenuPopup(
+          key: const ValueKey('main-filter-menu'),
+          theme: const MenuPopupTheme(padding: EdgeInsets.all(14)),
+          children: [
+            SizedBox(
+              width: 256,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const _FilterSectionHeader(
+                    key: ValueKey('filter-section-time'),
+                    label: '时间范围',
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final range in NoteTimeRange.values)
+                        SelectedButton(
+                          key: ValueKey('filter-time-${range.name}'),
+                          value: controller.timeRange == range,
+                          onChanged: (_) => controller.setTimeRange(range),
+                          style: const ButtonStyle.outline(
+                            size: ButtonSize.small,
+                          ),
+                          selectedStyle: const ButtonStyle.primary(
+                            size: ButtonSize.small,
+                          ),
+                          child: Text(range.label),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const _FilterSectionHeader(
+                    key: ValueKey('filter-section-content'),
+                    label: '包含内容',
+                    trailing: '可多选',
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final filter in NoteContentFilter.values)
+                        SelectedButton(
+                          key: ValueKey('filter-content-${filter.name}'),
+                          value: controller.contentFilters.contains(filter),
+                          onChanged: (_) =>
+                              controller.toggleContentFilter(filter),
+                          style: const ButtonStyle.outline(
+                            size: ButtonSize.small,
+                          ),
+                          selectedStyle: const ButtonStyle.primary(
+                            size: ButtonSize.small,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(switch (filter) {
+                                NoteContentFilter.images => LucideIcons.image,
+                                NoteContentFilter.links => LucideIcons.link,
+                              }, size: 14),
+                              const SizedBox(width: 6),
+                              Text(filter.label),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (controller.hasFilterPanelFilters) ...[
+                    const SizedBox(height: 12),
+                    const Divider(height: 1),
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        key: const ValueKey('filter-reset'),
+                        size: ButtonSize.small,
+                        onPressed: controller.clearFilterPanelFilters,
+                        child: const Text('重置筛选'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _FilterSectionHeader extends StatelessWidget {
+  const _FilterSectionHeader({super.key, required this.label, this.trailing});
+
+  final String label;
+  final String? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Row(
+      children: [
+        Text(
+          label,
+          style: theme.typography.small.copyWith(
+            color: colors.foreground,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (trailing != null) ...[
+          const Spacer(),
+          Text(
+            trailing!,
+            style: theme.typography.xSmall.copyWith(
+              color: colors.mutedForeground,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

@@ -118,6 +118,13 @@ class _NoteComposerState extends State<NoteComposer> {
       selection: TextSelection.collapsed(
         offset: widget.initialNote == null ? 0 : math.max(0, initialLength - 1),
       ),
+      // Pasting HTML from other apps goes through the Windows native clipboard
+      // bridge and an HTML -> Delta conversion that can freeze or throw. Paste
+      // plain text from the system clipboard instead; copying inside the
+      // editor still keeps its formatting.
+      config: const QuillControllerConfig(
+        clipboardConfig: QuillClipboardConfig(enableExternalRichPaste: false),
+      ),
     );
     _focusNode = FocusNode(debugLabel: 'meows-composer');
     if (widget.initialNote != null) {
@@ -843,7 +850,7 @@ class _NoteComposerState extends State<NoteComposer> {
         zero,
         null,
       ),
-    ).merge(DefaultStyles.getInstance(context));
+    );
   }
 
   Widget _buildAttachments(BuildContext context) {

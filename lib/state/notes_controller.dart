@@ -9,6 +9,30 @@ import '../models/note_tag.dart';
 import '../utils/id.dart';
 import '../utils/tag_parser.dart';
 
+/// Quick time window offered by the top bar filter panel.
+enum NoteTimeRange {
+  all('全部时间'),
+  today('今天'),
+  last7Days('近 7 天'),
+  last30Days('近 30 天');
+
+  const NoteTimeRange(this.label);
+
+  final String label;
+}
+
+/// Content a note must contain to pass the top bar filter panel.
+///
+/// Multiple selected values match when a note contains any one of them.
+enum NoteContentFilter {
+  images('图片'),
+  links('链接');
+
+  const NoteContentFilter(this.label);
+
+  final String label;
+}
+
 class NotesController extends ChangeNotifier {
   NotesController({required this.store});
 
@@ -16,10 +40,13 @@ class NotesController extends ChangeNotifier {
 
   final List<Note> _notes = [];
   final List<NoteTag> _tags = [];
+  final Set<NoteContentFilter> _contentFilters = <NoteContentFilter>{};
   Future<void> _saveTail = Future.value();
 
   String? _selectedTagId;
   DateTime? _selectedDay;
+  String _searchQuery = '';
+  NoteTimeRange _timeRange = NoteTimeRange.all;
   String? _storageError;
   String? _loadWarning;
   bool _isReady = false;
@@ -29,8 +56,16 @@ class NotesController extends ChangeNotifier {
   String? get loadWarning => _loadWarning;
   String? get selectedTagId => _selectedTagId;
   DateTime? get selectedDay => _selectedDay;
+  String get searchQuery => _searchQuery;
+  NoteTimeRange get timeRange => _timeRange;
+  Set<NoteContentFilter> get contentFilters =>
+      Set<NoteContentFilter>.unmodifiable(_contentFilters);
 
-  bool get hasActiveFilter => _selectedTagId != null || _selectedDay != null;
+  bool get hasFilterPanelFilters =>
+      _timeRange != NoteTimeRange.all || _contentFilters.isNotEmpty;
+
+  bool get hasActiveFilter =>
+      _selectedTagId != null || _selectedDay != null || hasFilterPanelFilters;
 
   List<Note> get notes => List<Note>.unmodifiable(_notes);
 
@@ -43,12 +78,128 @@ class NotesController extends ChangeNotifier {
   List<Note> get visibleNotes {
     final scoped = _tagScopedNotes();
     final day = _selectedDay;
-    if (day == null) {
+    if (day == null && _searchQuery.isEmpty && !hasFilterPanelFilters) {
       return List<Note>.unmodifiable(scoped);
     }
-    return List<Note>.unmodifiable(
-      scoped.where((note) => _isSameLocalDay(note.createdAt, day)),
-    );
+    final visible = <Note>[];
+    for (final note in scoped) {
+      if (day != null && !_isSameLocalDay(note.createdAt, day)) {
+        continue;
+      }
+      if (!_matchesTimeRange(note)) {
+        continue;
+      }
+      if (!_matchesContentFilters(note)) {
+        continue;
+      }
+      if (!_matchesSearch(note)) {
+        continue;
+      }
+      visible.add(note);
+    }
+    return List<Note>.unmodifiable(visible);
+  }
+
+  bool _matchesTimeRange(Note note) {
+    if (_timeRange == NoteTimeRange.all) {
+      return true;
+    }
+    final now = DateTime.now();
+    final local = note.createdAt.toLocal();
+    final day = DateTime(local.year, local.month, local.day);
+    final today = DateTime(now.year, now.month, now.day);
+    return switch (_timeRange) {
+      NoteTimeRange.all => true,
+      NoteTimeRange.today => day == today,
+      NoteTimeRange.last7Days => _isWithinDays(day, today, 7),
+      NoteTimeRange.last30Days => _isWithinDays(day, today, 30),
+    };
+  }
+
+  bool _isWithinDays(DateTime day, DateTime today, int days) {
+    final start = DateTime(today.year, today.month, today.day - (days - 1));
+    return !day.isBefore(start) && !day.isAfter(today);
+  }
+
+  bool _matchesContentFilters(Note note) {
+    if (_contentFilters.isEmpty) {
+      return true;
+    }
+    for (final filter in _contentFilters) {
+      switch (filter) {
+        case NoteContentFilter.images:
+          if (note.attachments.isNotEmpty) {
+            return true;
+          }
+        case NoteContentFilter.links:
+          if (_containsLink(note.content)) {
+            return true;
+          }
+      }
+    }
+    return false;
+  }
+
+  bool _containsLink(String content) =>
+      _markdownLinkPattern.hasMatch(content) ||
+      _bareUrlPattern.hasMatch(content);
+
+  static final RegExp _markdownLinkPattern = RegExp(r'\[[^\]]+\]\([^)\s]+\)');
+  static final RegExp _bareUrlPattern = RegExp(r'https?://\S+');
+
+  bool _matchesSearch(Note note) {
+    if (_searchQuery.isEmpty) {
+      return true;
+    }
+    if (note.content.toLowerCase().contains(_searchQuery)) {
+      return true;
+    }
+    for (final name in tagNamesFor(note)) {
+      if (name.toLowerCase().contains(_searchQuery)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Filters the timeline by a free-text query matched against note content
+  /// and tag names. An empty query clears the search.
+  void setSearchQuery(String query) {
+    final normalized = query.trim().toLowerCase();
+    if (_searchQuery == normalized) {
+      return;
+    }
+    _searchQuery = normalized;
+    notifyListeners();
+  }
+
+  void clearSearch() {
+    setSearchQuery('');
+  }
+
+  void setTimeRange(NoteTimeRange range) {
+    if (_timeRange == range) {
+      return;
+    }
+    _timeRange = range;
+    notifyListeners();
+  }
+
+  /// Adds or removes [filter] from the content filter selection.
+  void toggleContentFilter(NoteContentFilter filter) {
+    if (!_contentFilters.add(filter)) {
+      _contentFilters.remove(filter);
+    }
+    notifyListeners();
+  }
+
+  void clearFilterPanelFilters() {
+    if (!hasFilterPanelFilters) {
+      return;
+    }
+    _timeRange = NoteTimeRange.all;
+    _contentFilters.clear();
+    notifyListeners();
   }
 
   List<Note> _tagScopedNotes() {
@@ -139,11 +290,15 @@ class NotesController extends ChangeNotifier {
   }
 
   void selectAllNotes() {
-    if (_selectedTagId == null && _selectedDay == null) {
+    if (_selectedTagId == null &&
+        _selectedDay == null &&
+        !hasFilterPanelFilters) {
       return;
     }
     _selectedTagId = null;
     _selectedDay = null;
+    _timeRange = NoteTimeRange.all;
+    _contentFilters.clear();
     notifyListeners();
   }
 
