@@ -108,11 +108,14 @@ class _MonthCalendarState extends State<SidebarMonthCalendar> {
         Row(
           children: [
             Expanded(
-              child: Text(
-                '${_visibleMonth.year}年${_visibleMonth.month}月',
-                style: theme.typography.small.copyWith(
-                  color: colors.foreground,
-                  fontWeight: FontWeight.w600,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Text(
+                  '${_visibleMonth.year}年${_visibleMonth.month}月',
+                  style: theme.typography.small.copyWith(
+                    color: colors.foreground,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
