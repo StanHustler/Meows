@@ -337,7 +337,7 @@ class _CalendarDayCellState extends State<_CalendarDayCell> {
           ? colors.primary.withValues(alpha: 0.16)
           : colors.accent;
     } else if (hasNotes) {
-      background = colors.primary.withValues(alpha: 0.10);
+      background = colors.secondary;
     }
 
     final Color foreground;
